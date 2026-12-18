@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Rent-A-Cos • Cosplay Rentals</title>
+    <meta
+      name="description"
+      content="Explore cosplay costumes, request your dates, and plan pickups and returns with your costume owner."
+    />
+    <meta name="theme-color" content="#fffdfa" />
+    <link rel="icon" href="/lotus.svg" />
+    <script>
+      // Apply the saved theme before the first paint, including on a direct admin visit.
+      try {
+        if (localStorage.getItem('rent-a-cos-theme') === 'dark') {
+          document.documentElement.dataset.theme = 'dark'
+          document.querySelector('meta[name="theme-color"]').content = '#1e1520'
+        }
+      } catch {}
+    </script>
+    <link rel="preload" href="/fonts/serif.ttf" as="font" type="font/ttf" crossorigin />
+    <link rel="preload" href="/fonts/bloom.ttf" as="font" type="font/ttf" crossorigin />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/app/main.jsx"></script>
+  </body>
+</html>
