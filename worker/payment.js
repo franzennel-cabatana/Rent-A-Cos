@@ -1,4 +1,4 @@
-import { cost } from '../app/shared.js'
+import { rentalTotal } from '../app/shared.js'
 export const paymentTypes = {
   Card: ['card'],
   'E-wallet': ['gcash', 'paymaya'],
@@ -22,7 +22,14 @@ async function paymongo(env, path, attributes) {
 }
 export async function createSession(env, r, method, origin) {
   const session = await paymongo(env, 'v2/checkout_sessions', {
-    line_items: [{ name: r.name + ' rental', amount: cost(r) * 100, currency: 'PHP', quantity: 1 }],
+    line_items: [
+      {
+        name: r.name + ' rental and refundable deposit',
+        amount: rentalTotal(r) * 100,
+        currency: 'PHP',
+        quantity: 1
+      }
+    ],
     payment_method_types: paymentTypes[method],
     reference_number: r.id,
     success_url: origin + '/?paid=' + r.id,
@@ -42,7 +49,8 @@ export async function paymentResult(env, r) {
   if (data.id !== r.checkout.id || data.attributes.reference_number !== r.id)
     throw Error('Payment reference mismatch')
   const p = data.attributes.payments?.find(
-    ({ attributes: a }) => a?.status === 'paid' && a.currency === 'PHP' && a.amount === 100 * cost(r)
+    ({ attributes: a }) =>
+      a?.status === 'paid' && a.currency === 'PHP' && a.amount === 100 * rentalTotal(r)
   )
   return p?.id || (data.attributes.status === 'expired' ? 'expired' : null)
 }

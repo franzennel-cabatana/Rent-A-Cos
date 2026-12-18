@@ -2251,3 +2251,374 @@ details[open] summary {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
+.highlights {
+  padding-top: 34px;
+}
+.highlightHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 16px;
+  margin: 0 0 14px;
+}
+.highlightHead h2 {
+  font-size: clamp(1.5rem, 2.2vw, 2rem);
+}
+.trending {
+  display: flex;
+  gap: 10px;
+  overflow: auto;
+  padding: 2px 0 26px;
+}
+.trending .chip span {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.spotlightGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 30px;
+}
+.spotlightCard {
+  display: flex;
+  justify-content: flex-start;
+  min-width: 0;
+  gap: 12px;
+  text-align: left;
+  padding: 10px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.spotlightCard > img {
+  width: 58px;
+  height: 66px;
+  border-radius: 9px;
+  object-fit: cover;
+}
+.spotlightCard > span {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  align-content: center;
+  gap: 4px;
+}
+.spotlightCard b,
+.spotlightCard small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.spotlightCard small {
+  color: var(--muted);
+}
+.spotlightCard small svg {
+  width: 13px;
+  height: 13px;
+  color: var(--star);
+  vertical-align: -2px;
+}
+.spotlightCard > svg {
+  color: var(--positive);
+  width: 16px;
+}
+.verifiedBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--positive);
+  font-size: 0.78rem;
+}
+.reviewChip,
+.listingReviews > b {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--star);
+}
+.reviewChip svg,
+.listingReviews svg {
+  width: 14px;
+  height: 14px;
+}
+.listingReviews {
+  display: grid;
+  gap: 9px;
+}
+.listingReviews blockquote {
+  margin: 0;
+  padding: 10px 12px;
+  border-left: 3px solid var(--petal);
+  background: var(--dim);
+}
+.popularCostumes {
+  display: grid;
+  gap: 10px;
+  margin: 20px 0 32px;
+}
+.popularCostumes .row {
+  margin: 0;
+}
+.petalDrift {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+}
+.petalDrift i {
+  position: absolute;
+  top: -10%;
+  left: 18%;
+  width: 12px;
+  height: 19px;
+  border-radius: 100% 0 100% 0;
+  background: #f993a6a8;
+  animation: petal-float 12s linear infinite;
+}
+.petalDrift i:nth-child(2) {
+  left: 38%;
+  animation-delay: -5s;
+  transform: scale(0.7);
+}
+.petalDrift i:nth-child(3) {
+  left: 62%;
+  animation-delay: -9s;
+  transform: scale(0.9);
+}
+.petalDrift i:nth-child(4) {
+  left: 78%;
+  animation-delay: -2s;
+  transform: scale(0.6);
+}
+.petalDrift i:nth-child(5) {
+  left: 92%;
+  animation-delay: -7s;
+  transform: scale(0.8);
+}
+@keyframes petal-float {
+  0% {
+    translate: 0 -10vh;
+    rotate: 0deg;
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.8;
+  }
+  75% {
+    opacity: 0.65;
+  }
+  100% {
+    translate: -9vw 115vh;
+    rotate: 300deg;
+    opacity: 0;
+  }
+}
+.availability {
+  display: grid;
+  gap: 10px;
+  padding: 13px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel);
+}
+.availabilityGrid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 5px;
+}
+.availabilityGrid span {
+  min-width: 0;
+  text-align: center;
+  padding: 7px 2px;
+  border-radius: 7px;
+  background: var(--positive-bg);
+  color: var(--positive);
+  font-size: 0.75rem;
+}
+.availabilityGrid small {
+  display: block;
+  font-size: 0.58rem;
+}
+.availabilityGrid .reservedDay {
+  background: var(--selected);
+  color: var(--pink);
+}
+.totalBreakdown {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.rentalTracker {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+.trackerStep {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 6px;
+  min-width: 0;
+  text-align: center;
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+.trackerStep > span {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--dim);
+}
+.trackerStep.complete {
+  color: var(--positive);
+}
+.trackerStep.complete > span {
+  background: var(--positive-bg);
+}
+.trackerStep b,
+.trackerStep small {
+  font-size: 0.72rem;
+}
+.conversation {
+  display: grid;
+  gap: 10px;
+}
+.conversation h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.messageBubble {
+  padding: 11px 13px;
+  border-radius: 12px;
+  background: var(--dim);
+}
+.messageBubble p {
+  margin: 5px 0;
+}
+.messageBubble small,
+.messageBubble b {
+  font-size: 0.8rem;
+}
+.messageForm {
+  display: grid;
+  gap: 10px;
+}
+.depositSummary {
+  padding: 12px;
+}
+.ratingPicker {
+  display: flex;
+  gap: 8px;
+}
+.ratingPicker button {
+  color: var(--star);
+}
+.recoveryCodes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding: 12px;
+  background: var(--dim);
+  border-radius: 12px;
+}
+.recoveryCodes code {
+  padding: 7px;
+  text-align: center;
+  background: var(--panel);
+  border-radius: 6px;
+}
+.reportPhotos {
+  display: flex;
+  gap: 12px;
+}
+.reportPhotos a {
+  color: var(--pink);
+  text-decoration: underline;
+}
+.revenueChart {
+  margin: 0 0 30px;
+}
+.revenueBars {
+  height: 155px;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  align-items: end;
+  gap: 12px;
+  margin-top: 14px;
+}
+.revenueBar {
+  display: grid;
+  justify-items: center;
+  align-content: end;
+  height: 100%;
+  gap: 7px;
+}
+.revenueBar > span {
+  width: min(45px, 70%);
+  min-height: 5px;
+  border-radius: 9px 9px 3px 3px;
+  background: linear-gradient(0deg, var(--petal), var(--leaf));
+}
+.revenueBar small {
+  color: var(--muted);
+}
+.ownerStats,
+.adminStats {
+  margin: 25px 0;
+}
+.subheading {
+  margin-top: 30px;
+}
+.loading::before {
+  content: '';
+  display: inline-block;
+  width: 38px;
+  height: 38px;
+  margin-right: 12px;
+  vertical-align: middle;
+  background: url('/lotus.svg') center / contain no-repeat;
+  animation: lotus-bloom 1.8s ease-in-out infinite;
+}
+@keyframes lotus-bloom {
+  0%,
+  100% {
+    transform: scale(0.82) rotate(-8deg);
+    opacity: 0.65;
+  }
+  50% {
+    transform: scale(1) rotate(8deg);
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .petalDrift i,
+  .loading::before {
+    animation: none;
+  }
+}
+@media (max-width: 800px) {
+  .spotlightGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .rentalTracker {
+    grid-template-columns: repeat(5, minmax(74px, 1fr));
+    overflow: auto;
+  }
+}
+@media (max-width: 500px) {
+  .spotlightGrid {
+    grid-template-columns: 1fr;
+  }
+  .highlightHead {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .availabilityGrid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}

@@ -32,6 +32,7 @@ export const overlaps = (a, b) => a.from <= b.to && b.from <= a.to
 export const booked = (r) => ['Approved', 'Paid', 'Picked up'].includes(r.status)
 export const paid = (r) => ['Paid', 'Picked up', 'Returned'].includes(r.status)
 export const cost = (r) => r.price * duration(r.from, r.to)
+export const rentalTotal = (r) => cost(r) + (r.deposit || 0)
 export const php = (n) => '₱' + n.toLocaleString('en-US')
 export const day = (d, year = false) =>
   new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', {
@@ -173,7 +174,7 @@ export function eventsOf(rentals, role) {
 
 // Built-in art has a second exposure for dark mode. A custom photo works in both modes.
 export const defaultBanner = {
-  seconds: 1,
+  seconds: 5,
   slides: [
     {
       id: 'garden',

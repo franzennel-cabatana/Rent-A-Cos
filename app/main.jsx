@@ -1,4 +1,5 @@
 import { CostumeGallery, OwnerPhotos } from './gallery.jsx'
+import { prepareImage } from './photos.js'
 import QRCode from 'qrcode'
 import React, { useState, useEffect, useRef, createContext, useContext } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -44,7 +45,10 @@ import {
   Inbox,
   Globe2,
   Users,
-  ArrowDownWideNarrow
+  ArrowDownWideNarrow,
+  Star,
+  MessageCircle,
+  Flag
 } from 'lucide-react'
 import {
   categories,
@@ -59,6 +63,7 @@ import {
   day,
   range,
   cost,
+  rentalTotal,
   php,
   paid,
   booked,
@@ -76,7 +81,7 @@ const Ctx = createContext(null),
 const menus = {
   Renter: ['Explore', 'My Rentals', 'Calendar', 'Favorites'],
   Owner: ['Explore', 'My Store', 'Requests', 'Calendar'],
-  Admin: ['Overview', 'Listings', 'Rentals', 'Members']
+  Admin: ['Overview', 'Listings', 'Rentals', 'Members', 'Reports']
 }
 const icons = [UserRound, Store, ShieldCheck]
 const initials = { Renter: 'MR', Owner: 'SA', Admin: 'AD' }
@@ -121,7 +126,8 @@ const tabIcons = {
   Overview: LayoutGrid,
   Listings: Shirt,
   Rentals: ShoppingBag,
-  Members: Users
+  Members: Users,
+  Reports: Flag
 }
 function Brand() {
   return (
@@ -385,7 +391,13 @@ function Header() {
                     key={n.id}
                     onClick={() => {
                       change(
-                        role === 'Renter' ? 'My Rentals' : role === 'Owner' ? 'Requests' : 'Members'
+                        role === 'Renter'
+                          ? 'My Rentals'
+                          : role === 'Owner'
+                            ? 'Requests'
+                            : n.message.toLowerCase().includes('report')
+                              ? 'Reports'
+                              : 'Members'
                       )
                       if (shop.rentals.some((x) => x.id === n.booking))
                         show({ type: 'summary', id: n.booking })
@@ -476,7 +488,7 @@ function App() {
     if (id === seq.current) {
       if (v.access) sessionStorage.setItem(roleKey, v.access)
       if (!v.authenticated) sessionStorage.removeItem(roleKey)
-      const { access, secret, demoCode, nonce, challenge, ...safe } = v
+      const { access, secret, demoCode, nonce, challenge, recoveryCodes, ...safe } = v
       update(safe)
       ready(true)
       disconnect(false)
@@ -659,6 +671,8 @@ function App() {
           <Overview />
         ) : page === 'Members' ? (
           <Members />
+        ) : page === 'Reports' ? (
+          <AdminReports />
         ) : ['Listings', 'My Store'].includes(page) ? (
           <Inventory />
         ) : (
@@ -690,10 +704,28 @@ function Explore({ saved }) {
     [q, setQ] = useState(''),
     [type, choose] = useState('All'),
     [sort, order] = useState(sortOptions[0]),
-    [filter, setFilter] = useState(blankFilter)
+    [filter, setFilter] = useState(blankFilter),
+    [recentVersion, refreshRecent] = useState(0)
   const list = useRef()
   const n = filter.sizes.length + Number(!!filter.min) + Number(!!filter.max)
   const all = shop.items.filter((x) => !saved || shop.favorites.includes(x.id))
+  const recentIds = (() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('rent-a-cos-recent') || '[]')
+      const recent = Array.isArray(saved) ? saved : []
+      return Array.isArray(recent) ? recent : []
+    } catch {
+      return []
+    }
+  })()
+  void recentVersion
+  const recentlyViewed = recentIds.map((id) => all.find((item) => item.id === id)).filter(Boolean)
+  const featured = [...all]
+    .sort((a, b) => b.rating - a.rating || (b.created || 0) - (a.created || 0))
+    .slice(0, 4)
+  const trending = [...categories].sort(
+    (a, b) => all.filter((x) => x.category === b).length - all.filter((x) => x.category === a).length
+  )
   const items = all.filter(
     (x) =>
       (type === 'All' || x.category === type) &&
@@ -774,6 +806,80 @@ function Explore({ saved }) {
           </div>
         </HomeBanner>
       )}
+      {!saved && (
+        <section className="wrap highlights" aria-label="Marketplace highlights">
+          <div className="highlightHead">
+            <h2>Trending categories</h2>
+            <span className="muted">Find your next character</span>
+          </div>
+          <div className="trending">
+            {trending.slice(0, 5).map((category) => (
+              <button
+                className={'chip ' + (type === category ? 'on' : '')}
+                key={category}
+                onClick={() => {
+                  choose(category)
+                  list.current?.scrollIntoView({ behavior: 'smooth' })
+                }}
+              >
+                {category}
+                <span>{all.filter((x) => x.category === category).length}</span>
+              </button>
+            ))}
+          </div>
+          <div className="highlightHead">
+            <h2>Featured costumes</h2>
+            <span className="muted">Loved by the community</span>
+          </div>
+          <div className="spotlightGrid">
+            {featured.map((item) => (
+              <button className="spotlightCard" key={item.id} onClick={() => open(item)}>
+                <img src={item.photo} alt="" />
+                <span>
+                  <b>{item.name}</b>
+                  <small>
+                    {item.rating ? (
+                      <>
+                        <Star fill="currentColor" /> {item.rating} · {item.reviewCount} reviews
+                      </>
+                    ) : (
+                      item.category
+                    )}
+                  </small>
+                </span>
+                {item.ownerVerified && <CheckCircle2 aria-label="Verified owner" />}
+              </button>
+            ))}
+          </div>
+          {!!recentlyViewed.length && (
+            <>
+              <div className="highlightHead">
+                <h2>Recently viewed</h2>
+                <button
+                  className="link"
+                  onClick={() => {
+                    localStorage.removeItem('rent-a-cos-recent')
+                    refreshRecent((v) => v + 1)
+                  }}
+                >
+                  Clear history
+                </button>
+              </div>
+              <div className="spotlightGrid">
+                {recentlyViewed.slice(0, 4).map((item) => (
+                  <button className="spotlightCard" key={item.id} onClick={() => open(item)}>
+                    <img src={item.photo} alt="" />
+                    <span>
+                      <b>{item.name}</b>
+                      <small>{item.series}</small>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+        </section>
+      )}
       <section className={'wrap catalog ' + (saved ? 'standard' : '')} ref={list}>
         <div className="listhead">
           <h2>{saved ? 'Favorites' : q ? 'Search results' : 'Explore costumes'}</h2>
@@ -837,7 +943,17 @@ function Explore({ saved }) {
                   </div>
                   <div className="caption">
                     <h3>{x.name}</h3>
+                    {x.ownerVerified && (
+                      <span className="verifiedBadge" title="Verified owner">
+                        <CheckCircle2 size={15} /> Verified
+                      </span>
+                    )}
                     <p>{x.series}</p>
+                    {!!x.rating && (
+                      <small className="reviewChip">
+                        <Star fill="currentColor" /> {x.rating} ({x.reviewCount})
+                      </small>
+                    )}
                     <div className="price">
                       <strong>{money(x.price)}</strong> / day
                       <span className="fit" title={x.sizes.join(' · ')}>
@@ -943,6 +1059,8 @@ function Login() {
     welcome: 'Log in or sign up',
     login: admin ? 'Admin access' : 'Log in',
     signup: 'Create your account',
+    forgot: 'Reset your password',
+    reset: 'Choose a new password',
     email: 'Verify your email',
     mfa: secret ? 'Set up your authenticator' : 'Two-step verification'
   }
@@ -979,6 +1097,33 @@ function Login() {
   }
   async function submit(e) {
     e.preventDefault()
+    if (step === 'forgot') {
+      const v = await act({ type: 'reset-start', email })
+      if (v) {
+        setProof({ challenge: v.challenge })
+        change('reset')
+        received(v)
+        if (!v.delivery && !v.demoCode)
+          issue('If this verified account exists, a reset code has been sent.')
+      }
+      return
+    }
+    if (step === 'reset') {
+      const v = await act({
+        type: 'reset-finish',
+        email,
+        challenge: proof.challenge,
+        proof: code,
+        password
+      })
+      if (v) {
+        pass('')
+        input('')
+        change('login')
+        issue('Password updated. Log in with your new password and authenticator.')
+      }
+      return
+    }
     if (step === 'signup' || step === 'login') {
       const activation = admin ? new URLSearchParams(location.hash.slice(1)).get('setup') : undefined
       const v = await act({
@@ -1002,6 +1147,10 @@ function Login() {
         { type: 'unlock', email, challenge: proof.challenge, code },
         'Signed in as ' + role,
         (v) => {
+          if (v.recoveryCodes?.length) {
+            show({ type: 'recoveryCodes', codes: v.recoveryCodes, item: modal.item })
+            return
+          }
           if (admin) return go('Overview')
           if (!v.profile?.name || v.profile?.verification === 'Unverified')
             return show({ type: 'profile' })
@@ -1028,9 +1177,9 @@ function Login() {
         </div>
       ) : (
         <form className="stack" onSubmit={submit}>
-          {['login', 'signup'].includes(step) && (
+          {['login', 'signup', 'forgot', 'reset'].includes(step) && (
             <>
-              {!admin && (
+              {!admin && ['login', 'signup', 'forgot'].includes(step) && (
                 <>
                   <div className="choice">
                     {positions.slice(0, 2).map((k, i) => {
@@ -1064,19 +1213,53 @@ function Login() {
                   </label>
                 </>
               )}
-              <label>
-                {admin && location.hash ? 'Create administrator password' : 'Password'}
-                <input
-                  type="password"
-                  minLength={10}
-                  maxLength={120}
-                  required
-                  autoComplete={step === 'signup' ? 'new-password' : 'current-password'}
-                  value={password}
-                  onChange={(e) => pass(e.target.value)}
-                  placeholder="At least 10 characters"
-                />
-              </label>
+              {step === 'reset' && (
+                <>
+                  <p>
+                    Enter the code sent to <b>{email}</b>.
+                  </p>
+                  {test && (
+                    <details className="box">
+                      <summary>Open test mailbox</summary>
+                      <p>
+                        {mailbox
+                          ? 'Your demo code is ' + mailbox + '.'
+                          : 'No demo code is available for this address.'}
+                      </p>
+                    </details>
+                  )}
+                  <label>
+                    Email reset code
+                    <input
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      maxLength={6}
+                      required
+                      value={code}
+                      onChange={(e) => input(e.target.value.replace(/\D/g, ''))}
+                    />
+                  </label>
+                </>
+              )}
+              {['login', 'signup', 'reset'].includes(step) && (
+                <label>
+                  {step === 'reset'
+                    ? 'New password'
+                    : admin && location.hash
+                      ? 'Create administrator password'
+                      : 'Password'}
+                  <input
+                    type="password"
+                    minLength={10}
+                    maxLength={120}
+                    required
+                    autoComplete={step === 'signup' ? 'new-password' : 'current-password'}
+                    value={password}
+                    onChange={(e) => pass(e.target.value)}
+                    placeholder="At least 10 characters"
+                  />
+                </label>
+              )}
               {step === 'signup' && shop.demo && !shop.emailOTP && !shop.google && (
                 <small>
                   Demo mailbox enabled. Use{' '}
@@ -1157,12 +1340,18 @@ function Login() {
                 <input
                   inputMode="numeric"
                   autoComplete="one-time-code"
-                  maxLength="6"
-                  pattern="[0-9]{6}"
+                  maxLength={secret ? 6 : 16}
+                  pattern={secret ? '[0-9]{6}' : '[0-9]{6}|[A-Fa-f0-9]{16}'}
                   required
-                  placeholder="000000"
+                  placeholder={secret ? '000000' : '6-digit code or recovery code'}
                   value={code}
-                  onChange={(e) => input(e.target.value.replace(/\D/g, ''))}
+                  onChange={(e) =>
+                    input(
+                      secret
+                        ? e.target.value.replace(/\D/g, '')
+                        : e.target.value.replace(/[^a-fA-F0-9]/g, '').toUpperCase()
+                    )
+                  }
                 />
               </label>
             </>
@@ -1176,9 +1365,13 @@ function Login() {
                   ? 'Verify email'
                   : step === 'mfa'
                     ? 'Verify and log in'
-                    : step === 'signup'
-                      ? 'Sign up'
-                      : 'Continue'}
+                    : step === 'forgot'
+                      ? 'Send reset code'
+                      : step === 'reset'
+                        ? 'Update password'
+                        : step === 'signup'
+                          ? 'Sign up'
+                          : 'Continue'}
             </button>
           )}
           {!admin && ['login', 'signup'].includes(step) && (
@@ -1190,6 +1383,16 @@ function Login() {
               {step === 'login' ? 'New to Rent-A-Cos? Sign up' : 'Already registered? Log in'}
             </button>
           )}
+          {step === 'login' && (
+            <button type="button" className="link" onClick={() => change('forgot')}>
+              Forgot password?
+            </button>
+          )}
+          {['forgot', 'reset'].includes(step) && (
+            <button type="button" className="link" onClick={() => change('login')}>
+              Back to log in
+            </button>
+          )}
         </form>
       )}
     </Modal>
@@ -1197,6 +1400,7 @@ function Login() {
 }
 function Profile() {
   const { shop, role, act, busy, show } = useShop()
+  const [recoveryCode, setRecoveryCode] = useState('')
   const p = shop.profile || {},
     owner = role === 'Owner'
   const [v, form] = useState({
@@ -1304,6 +1508,39 @@ function Profile() {
         {p.verification === 'Verified' && changed && (
           <small>Changing your legal name or phone requires a new review.</small>
         )}
+        {p.loginHistory?.length > 0 && (
+          <details>
+            <summary>Recent sign-ins</summary>
+            {p.loginHistory.map((entry, index) => (
+              <p key={entry.at + '-' + index}>
+                {new Date(entry.at).toLocaleString()} · {entry.userAgent}
+              </p>
+            ))}
+          </details>
+        )}
+        <label>
+          Current authenticator code to replace recovery codes
+          <input
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            maxLength={6}
+            pattern="[0-9]{6}"
+            value={recoveryCode}
+            onChange={(event) => setRecoveryCode(event.target.value.replace(/\D/g, ''))}
+          />
+        </label>
+        <button
+          type="button"
+          className="outline"
+          disabled={busy || recoveryCode.length !== 6}
+          onClick={() =>
+            act({ type: 'recovery-codes', code: recoveryCode }, '', (v) => {
+              if (v.recoveryCodes?.length) show({ type: 'recoveryCodes', codes: v.recoveryCodes })
+            })
+          }
+        >
+          <LockKeyhole /> Replace MFA recovery codes
+        </button>
         <ErrorLine />
         {!verified && !pending && (
           <button className="primary" value="submit" disabled={busy}>
@@ -1314,6 +1551,34 @@ function Profile() {
           Save profile
         </button>
       </form>
+    </Modal>
+  )
+}
+function RecoveryCodes() {
+  const { modal, role, shop, show, go } = useShop()
+  function finish() {
+    if (role === 'Admin') return go('Overview')
+    if (!shop.profile?.name || shop.profile?.verification === 'Unverified')
+      return show({ type: 'profile' })
+    if (modal.item) return show({ type: 'item', item: modal.item })
+    show(null)
+  }
+  return (
+    <Modal title="Save your MFA recovery codes">
+      <div className="stack">
+        <p>
+          Each code works once if you lose access to your authenticator. Store these somewhere private;
+          they will not be shown again.
+        </p>
+        <div className="recoveryCodes">
+          {modal.codes.map((code) => (
+            <code key={code}>{code}</code>
+          ))}
+        </div>
+        <button className="primary" onClick={finish}>
+          I’ve saved these codes
+        </button>
+      </div>
     </Modal>
   )
 }
@@ -1333,6 +1598,17 @@ function Item() {
   const unavailable = x.status !== 'Open to Rent',
     days = duration(from, to),
     conflict = shop.holds.some((h) => h.item === x.id && overlaps({ from, to }, h))
+  useEffect(() => {
+    try {
+      const recent = JSON.parse(localStorage.getItem('rent-a-cos-recent') || '[]')
+      localStorage.setItem(
+        'rent-a-cos-recent',
+        JSON.stringify([x.id, ...recent.filter((id) => id !== x.id)].slice(0, 8))
+      )
+    } catch {
+      // Browsing remains available when local storage is disabled.
+    }
+  }, [x.id])
   function rent() {
     if (!shop.authenticated) return login('welcome', x)
     if (role !== 'Renter') {
@@ -1381,6 +1657,10 @@ function Item() {
                 <ChevronRight className="end" />
               </button>
               <div>
+                <b>Condition</b>
+                <p>{x.condition || 'Good'}</p>
+              </div>
+              <div>
                 <b>What’s included</b>
                 <p>{x.includes}</p>
               </div>
@@ -1389,10 +1669,52 @@ function Item() {
                 <p>{x.sizes.join(' · ')}</p>
                 {x.fitNotes && <p className="rules">{x.fitNotes}</p>}
               </div>
+              {!!x.reviewCount && (
+                <div className="listingReviews">
+                  <b>
+                    <Star fill="currentColor" /> {x.rating} / 5 · {x.reviewCount} renter review(s)
+                  </b>
+                  {shop.reviews
+                    .filter((review) => review.item === x.id && review.role === 'Renter')
+                    .slice(0, 3)
+                    .map((review) => (
+                      <blockquote key={review.id}>
+                        <b>
+                          {review.authorName} · {review.rating} stars
+                        </b>
+                        <p>{review.body}</p>
+                      </blockquote>
+                    ))}
+                </div>
+              )}
               <span className="inline muted">
                 <MapPin />
                 {x.location}
               </span>
+              <a
+                className="link"
+                href={
+                  'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(x.location)
+                }
+                target="_blank"
+                rel="noreferrer"
+              >
+                <MapPin /> Directions to pickup
+              </a>
+              <Availability item={x} holds={shop.holds} />
+              {!!x.deposit && <p>Refundable security deposit: {php(x.deposit)}</p>}
+              {!!x.lateFeePerDay && <p>Late return fee: {php(x.lateFeePerDay)} per day</p>}
+              {!!x.cleaningBufferDays && (
+                <p>{x.cleaningBufferDays} cleaning day(s) are reserved after each rental.</p>
+              )}
+              {role !== 'Admin' && (
+                <button
+                  className="link"
+                  onClick={() => show({ type: 'report', kind: 'costume', target: x.id })}
+                >
+                  <Flag /> Report this costume
+                </button>
+              )}
               {shop.authenticated && !store?.verified && (
                 <small>
                   Sample listing. Rental requests open when this store completes verification.
@@ -1456,11 +1778,17 @@ function Item() {
                 <textarea maxLength={300} value={note} onChange={(e) => write(e.target.value)} />
               </label>
               {days > 0 && (
-                <div className="pair">
+                <div className="stack totalBreakdown">
                   <span>
                     {days} day{days !== 1 ? 's' : ''}
+                    {' · '}
+                    {php(days * x.price)}
                   </span>
-                  <b>{php(days * x.price)}</b>
+                  {!!x.deposit && <span>Refundable security deposit · {php(x.deposit)}</span>}
+                  <div className="pair">
+                    <b>Total due</b>
+                    <b>{php(days * x.price + (x.deposit || 0))}</b>
+                  </div>
                 </div>
               )}
               {conflict && <p className="error">These dates are already taken.</p>}
@@ -1484,6 +1812,33 @@ function Item() {
         </div>
       </div>
     </Modal>
+  )
+}
+function Availability({ item, holds }) {
+  const days = Array.from({ length: 28 }, (_, i) => plusDay(phDate(), i))
+  const reservations = holds.filter((hold) => hold.item === item.id && hold.to >= phDate())
+  return (
+    <div className="availability">
+      <b>Availability · next 4 weeks</b>
+      <div className="availabilityGrid" aria-label="Availability calendar">
+        {days.map((date) => {
+          const reserved = reservations.some((hold) => date >= hold.from && date <= hold.to)
+          return (
+            <span
+              className={reserved ? 'reservedDay' : ''}
+              key={date}
+              title={reserved ? 'Reserved' : 'Available'}
+            >
+              {day(date)}
+              <small>{reserved ? 'Reserved' : 'Available'}</small>
+            </span>
+          )
+        })}
+      </div>
+      {!!item.cleaningBufferDays && (
+        <small>Reserved dates include the {item.cleaningBufferDays}-day cleaning buffer.</small>
+      )}
+    </div>
   )
 }
 function DateFields({ from, to, start, end }) {
@@ -1657,7 +2012,12 @@ function Inventory() {
   const { shop, role, show, act, busy, verified } = useShop()
   const p = shop.profile,
     owner = role === 'Owner',
-    items = shop.items.filter((x) => !owner || x.owner === p.id)
+    items = shop.items.filter((x) => !owner || x.owner === p.id),
+    earnings = shop.rentals.filter(paid).reduce((sum, rental) => sum + cost(rental), 0),
+    pendingRequests = shop.rentals.filter((rental) => rental.status === 'Pending').length,
+    overdue = shop.rentals.filter(
+      (rental) => rental.status === 'Picked up' && rental.to < phDate() && rental.owner === p.id
+    ).length
   return (
     <section className="wrap standard">
       <div className="listhead">
@@ -1669,6 +2029,24 @@ function Inventory() {
               Edit profile
             </button>
           )}
+          {owner && (
+            <div className="stats ownerStats">
+              <div className="panel">
+                <p>Total earnings</p>
+                <h2>{php(earnings)}</h2>
+              </div>
+              <div className="panel">
+                <p>Pending requests</p>
+                <h2>{pendingRequests}</h2>
+              </div>
+              <div className="panel">
+                <p>Overdue returns</p>
+                <h2>{overdue}</h2>
+              </div>
+            </div>
+          )}
+          {owner && <RevenueChart rentals={shop.rentals} title="Monthly earnings" />}
+          {owner && <PopularCostumes rentals={shop.rentals} items={items} />}
           <button
             className="primary"
             onClick={() =>
@@ -1762,6 +2140,10 @@ function Editor() {
         price: '',
         category: 'Anime',
         status: statuses[0],
+        condition: 'Good',
+        deposit: 0,
+        lateFeePerDay: 0,
+        cleaningBufferDays: 0,
         photos: [],
         sizes: [],
         includes: '',
@@ -1853,11 +2235,65 @@ function Editor() {
           Fit and measurements (optional)
           <textarea
             maxLength={400}
-            placeholder="For example, bust 86–90 cm, adjustable waist, skirt length 52 cm"
+            placeholder="For example: bust 86–90 cm, waist 70 cm, hips 94 cm, height 160–170 cm"
             value={v.fitNotes || ''}
             onChange={(e) => set({ ...v, fitNotes: e.target.value })}
           />
         </label>
+        <div className="two">
+          <label>
+            Costume condition
+            <select
+              value={v.condition || 'Good'}
+              onChange={(e) => set({ ...v, condition: e.target.value })}
+            >
+              {['New', 'Excellent', 'Good', 'Fair'].map((condition) => (
+                <option key={condition}>{condition}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Cleaning buffer days
+            <select
+              value={v.cleaningBufferDays || 0}
+              onChange={(e) => set({ ...v, cleaningBufferDays: Number(e.target.value) })}
+            >
+              {[0, 1, 2, 3].map((days) => (
+                <option key={days} value={days}>
+                  {days}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <div className="two">
+          <label>
+            Refundable security deposit (PHP)
+            <input
+              type="number"
+              min="0"
+              max="99999"
+              step="1"
+              value={v.deposit || 0}
+              onChange={(e) => set({ ...v, deposit: Number(e.target.value) })}
+            />
+          </label>
+          <label>
+            Late fee per day (PHP)
+            <input
+              type="number"
+              min="0"
+              max="99999"
+              step="1"
+              value={v.lateFeePerDay || 0}
+              onChange={(e) => set({ ...v, lateFeePerDay: Number(e.target.value) })}
+            />
+          </label>
+        </div>
+        <small>
+          Deposits are included in checkout. Any refund or fee adjustment is recorded when the owner
+          confirms the return.
+        </small>
         <label>
           What’s included
           <textarea maxLength={500} {...field('includes')} />
@@ -1918,6 +2354,62 @@ function Members() {
           New accounts will appear here.
         </Empty>
       )}
+    </section>
+  )
+}
+function AdminReports() {
+  const { shop, show } = useShop()
+  return (
+    <section className="wrap standard">
+      <h2>Reports and disputes</h2>
+      <div className="rows">
+        {shop.reports.map((report) => (
+          <div className="row" key={report.id}>
+            <Flag />
+            <div className="grow">
+              <h3>{report.kind[0].toUpperCase() + report.kind.slice(1)} report</h3>
+              <p>{report.reason}</p>
+              <small>
+                From {report.reporterName} · {new Date(report.created).toLocaleString()}
+              </small>
+              {report.photos?.length > 0 && (
+                <div className="reportPhotos">
+                  {report.photos.map((photo) => (
+                    <a href={photo} target="_blank" rel="noreferrer" key={photo}>
+                      View evidence photo
+                    </a>
+                  ))}
+                </div>
+              )}
+            </div>
+            <span className="status">{report.status}</span>
+            {report.status === 'Open' && (
+              <button className="outline" onClick={() => show({ type: 'resolveReport', report })}>
+                Resolve
+              </button>
+            )}
+          </div>
+        ))}
+      </div>
+      {!shop.reports.length && (
+        <Empty icon={Flag} title="No reports">
+          User and costume reports will appear here for administrator review.
+        </Empty>
+      )}
+      <h3 className="subheading">Administrator activity</h3>
+      <div className="rows">
+        {shop.audit.map((entry) => (
+          <div className="row" key={entry.id}>
+            <div className="grow">
+              <b>{entry.action}</b>
+              <small>
+                {entry.actor} · {new Date(entry.at).toLocaleString()}
+              </small>
+            </div>
+            <span>{entry.target}</span>
+          </div>
+        ))}
+      </div>
     </section>
   )
 }
@@ -1987,9 +2479,23 @@ function Review() {
             </button>
           </>
         ) : (
-          <p>
-            {p.verification} {p.reason}
-          </p>
+          <>
+            <p>
+              {p.verification} {p.reason}
+            </p>
+            <button
+              className="outline"
+              onClick={() =>
+                act(
+                  { type: 'suspend', id: p.id, suspend: !p.suspended },
+                  p.suspended ? 'Account reinstated' : 'Account suspended',
+                  () => show(null)
+                )
+              }
+            >
+              {p.suspended ? 'Reinstate account' : 'Suspend account'}
+            </button>
+          </>
         )}
         <ErrorLine />
       </div>
@@ -2007,6 +2513,7 @@ function Overview() {
     ['Listings', 'Costumes', shop.items.length],
     ['Rentals', 'Paid rentals', shop.rentals.filter(paid).length]
   ]
+  const revenue = shop.rentals.filter(paid).reduce((sum, rental) => sum + cost(rental), 0)
   return (
     <section className="wrap standard">
       <h2>Administration</h2>
@@ -2018,6 +2525,22 @@ function Overview() {
           </button>
         ))}
       </div>
+      <div className="stats adminStats">
+        <div className="panel">
+          <p>Gross rental revenue</p>
+          <h2>{php(revenue)}</h2>
+        </div>
+        <div className="panel">
+          <p>Open reports</p>
+          <h2>{shop.reports.filter((r) => r.status === 'Open').length}</h2>
+        </div>
+        <div className="panel">
+          <p>Overdue returns</p>
+          <h2>{shop.rentals.filter((r) => r.status === 'Picked up' && r.to < phDate()).length}</h2>
+        </div>
+      </div>
+      <RevenueChart rentals={shop.rentals} title="Monthly revenue" />
+      <PopularCostumes rentals={shop.rentals} items={shop.items} />
       <BannerOverview config={shop.banner} dark={dark} manage={() => show({ type: 'banner' })} />
       <h3>Integrations</h3>
       <div className="rows">
@@ -2041,7 +2564,9 @@ function Overview() {
                   ? 'Test mailbox only'
                   : 'No provider configured'
           ],
-          ['Calendar', 'Google Calendar links and iCalendar files']
+          ['Google Maps', 'Pickup directions links; no API key'],
+          ['Google Calendar', 'Prefilled event links and iCalendar download; no background sync'],
+          ['Photo storage', 'SQLite uploads; Cloudinary is not configured']
         ].map(([name, status]) => (
           <div className="row" key={name}>
             <b className="grow">{name}</b>
@@ -2055,6 +2580,63 @@ function Overview() {
         ))}
       </div>
     </section>
+  )
+}
+function RevenueChart({ rentals, title }) {
+  const current = new Date(phDate() + 'T12:00:00Z')
+  const months = Array.from({ length: 6 }, (_, index) => {
+    const date = new Date(Date.UTC(current.getUTCFullYear(), current.getUTCMonth() - 5 + index, 1))
+    return {
+      key: date.toISOString().slice(0, 7),
+      label: date.toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC' }),
+      total: 0
+    }
+  })
+  for (const rental of rentals) {
+    if (!paid(rental) || !rental.paidAt) continue
+    const key = new Date(rental.paidAt + 28800000).toISOString().slice(0, 7)
+    const month = months.find((entry) => entry.key === key)
+    if (month) month.total += cost(rental)
+  }
+  const max = Math.max(1, ...months.map((month) => month.total))
+  return (
+    <div className="panel revenueChart">
+      <h3>{title}</h3>
+      <div className="revenueBars">
+        {months.map((month) => (
+          <div className="revenueBar" key={month.key} title={php(month.total)}>
+            <span style={{ height: Math.max(5, (month.total / max) * 100) + '%' }} />
+            <small>{month.label}</small>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+function PopularCostumes({ rentals, items }) {
+  const counts = new Map()
+  for (const rental of rentals) {
+    if (paid(rental)) counts.set(rental.item, (counts.get(rental.item) || 0) + 1)
+  }
+  const popular = [...counts]
+    .map(([id, count]) => ({ item: items.find((entry) => entry.id === id), count }))
+    .filter((entry) => entry.item)
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 5)
+  if (!popular.length) return null
+  return (
+    <div className="popularCostumes">
+      <h3>Most rented costumes</h3>
+      {popular.map(({ item, count }) => (
+        <div className="row" key={item.id}>
+          <img src={item.photo} alt="" />
+          <b className="grow">{item.name}</b>
+          <span>
+            {count} rental{count === 1 ? '' : 's'}
+          </span>
+        </div>
+      ))}
+    </div>
   )
 }
 function Orders() {
@@ -2112,6 +2694,7 @@ function Orders() {
 }
 function Summary() {
   const { shop, role, modal, show, act, busy, calendar } = useShop()
+  const [message, setMessage] = useState('')
   const r = shop.rentals.find((x) => x.id === modal.id),
     owner = role === 'Owner',
     renter = role === 'Renter'
@@ -2122,6 +2705,8 @@ function Summary() {
       </Modal>
     )
   const x = shop.items.find((x) => x.id === r.item)
+  const stages = ['Pending', 'Approved', 'Paid', 'Picked up', 'Returned']
+  const stageIndex = stages.indexOf(r.status)
   function run(type, message) {
     act({ type, id: r.id }, message)
   }
@@ -2136,6 +2721,29 @@ function Summary() {
               Size {r.size} · {owner ? r.renterName : r.ownerName}
             </p>
             <Status r={r} />
+          </div>
+          <div className="rentalTracker" aria-label="Rental progress">
+            {stages.map((stage, index) => {
+              const entry = r.history?.find((event) => event.status === stage)
+              return (
+                <div
+                  className={index <= stageIndex ? 'trackerStep complete' : 'trackerStep'}
+                  key={stage}
+                >
+                  <span>{index < stageIndex ? <Check /> : index + 1}</span>
+                  <b>
+                    {stage === 'Pending'
+                      ? 'Request submitted'
+                      : stage === 'Approved'
+                        ? 'Owner approved'
+                        : stage === 'Paid'
+                          ? 'Payment confirmed'
+                          : stage}
+                  </b>
+                  {entry && <small>{new Date(entry.at).toLocaleString()}</small>}
+                </div>
+              )
+            })}
           </div>
         </div>
         <div className="box stack">
@@ -2163,10 +2771,79 @@ function Summary() {
           </span>
           <b>{php(cost(r))}</b>
         </div>
+        {!!r.deposit && (
+          <div className="box stack depositSummary">
+            <div className="pair">
+              <b>Refundable security deposit</b>
+              <span>{php(r.deposit)}</span>
+            </div>
+            {r.status === 'Returned' && (
+              <>
+                <div className="pair">
+                  <span>Late fee ({r.lateDays || 0} days)</span>
+                  <span>{php(r.lateFee || 0)}</span>
+                </div>
+                {!!r.damageDeduction && (
+                  <div className="pair">
+                    <span>Damage deduction</span>
+                    <span>{php(r.damageDeduction)}</span>
+                  </div>
+                )}
+                <div className="pair">
+                  <b>Deposit refund due</b>
+                  <b>{php(r.depositRefund || 0)}</b>
+                </div>
+                {!!r.additionalLateFee && <p>Additional late fee due: {php(r.additionalLateFee)}</p>}
+                <small>
+                  Refund is recorded here; arrange the actual refund through the payment provider or
+                  directly with the renter.
+                </small>
+              </>
+            )}
+          </div>
+        )}
         {paid(r) && (
           <small>
             {r.mode} payment · {r.method} · {r.reference}
           </small>
+        )}
+        {r.messages?.length > 0 && (
+          <div className="conversation">
+            <h3>
+              <MessageCircle /> Messages
+            </h3>
+            {r.messages.map((entry) => (
+              <div className="messageBubble" key={entry.id}>
+                <b>
+                  {entry.name} · {entry.role}
+                </b>
+                <p>{entry.body}</p>
+                <small>{new Date(entry.at).toLocaleString()}</small>
+              </div>
+            ))}
+          </div>
+        )}
+        {role !== 'Admin' && ['Pending', 'Approved', 'Paid', 'Picked up'].includes(r.status) && (
+          <form
+            className="messageForm"
+            onSubmit={(event) => {
+              event.preventDefault()
+              act({ type: 'message', id: r.id, message }, 'Message sent', () => setMessage(''))
+            }}
+          >
+            <label>
+              Message {owner ? 'renter' : 'owner'}
+              <textarea
+                required
+                maxLength={1000}
+                value={message}
+                onChange={(event) => setMessage(event.target.value)}
+              />
+            </label>
+            <button className="outline" disabled={busy || !message.trim()}>
+              <MessageCircle /> Send message
+            </button>
+          </form>
         )}
         <ErrorLine />
         {owner && r.status === 'Pending' && (
@@ -2208,8 +2885,40 @@ function Summary() {
         )}
         {renter && r.status === 'Approved' && (
           <button className="primary" onClick={() => show({ type: 'payment', id: r.id })}>
-            {r.hasCheckout ? 'Resume checkout' : 'Pay ' + php(cost(r))}
+            {r.hasCheckout ? 'Resume checkout' : 'Pay ' + php(rentalTotal(r))}
           </button>
+        )}
+        {r.status === 'Returned' &&
+          role !== 'Admin' &&
+          !shop.reviews.some(
+            (review) => review.rental === r.id && review.author === shop.profile?.id
+          ) && (
+            <button className="outline" onClick={() => show({ type: 'reviewRental', id: r.id })}>
+              <Star /> Leave a review
+            </button>
+          )}
+        {role !== 'Admin' && (
+          <>
+            <button
+              className="link"
+              onClick={() => show({ type: 'report', kind: 'rental', target: r.id, id: r.id })}
+            >
+              <Flag /> Report rental
+            </button>
+            <button
+              className="link"
+              onClick={() =>
+                show({
+                  type: 'report',
+                  kind: 'member',
+                  target: owner ? r.renter : r.owner,
+                  id: r.id
+                })
+              }
+            >
+              <Flag /> Report {owner ? 'renter' : 'owner'}
+            </button>
+          </>
         )}
         {r.hasCheckout && role !== 'Admin' && (
           <button
@@ -2238,6 +2947,179 @@ function Summary() {
     </Modal>
   )
 }
+function ReviewRental() {
+  const { modal, shop, act, busy, show } = useShop()
+  const [rating, setRating] = useState(5)
+  const [body, setBody] = useState('')
+  const rental = shop.rentals.find((entry) => entry.id === modal.id)
+  return (
+    <Modal title="Share your rental review">
+      <form
+        className="stack"
+        onSubmit={(event) => {
+          event.preventDefault()
+          act({ type: 'reviewRental', id: rental.id, rating, body }, 'Review submitted', () =>
+            show({ type: 'summary', id: rental.id })
+          )
+        }}
+      >
+        <p>Reviews are available after the costume has been returned.</p>
+        <div className="ratingPicker" role="group" aria-label="Rating">
+          {[1, 2, 3, 4, 5].map((value) => (
+            <button
+              type="button"
+              key={value}
+              aria-label={value + ' stars'}
+              aria-pressed={rating === value}
+              onClick={() => setRating(value)}
+            >
+              <Star fill={value <= rating ? 'currentColor' : 'none'} />
+            </button>
+          ))}
+        </div>
+        <label>
+          Your review
+          <textarea
+            required
+            minLength={5}
+            maxLength={1000}
+            value={body}
+            onChange={(event) => setBody(event.target.value)}
+          />
+        </label>
+        <ErrorLine />
+        <button className="primary" disabled={busy || body.trim().length < 5}>
+          Submit review
+        </button>
+      </form>
+    </Modal>
+  )
+}
+function ReportModal() {
+  const { modal, act, busy, show, issue } = useShop()
+  const [reason, setReason] = useState('')
+  const [photos, setPhotos] = useState([])
+  const [preparing, setPreparing] = useState(false)
+  async function addPhoto(index, file) {
+    if (!file) return
+    setPreparing(true)
+    issue('')
+    try {
+      const image = await prepareImage(file, 'costume')
+      setPhotos((current) => Object.assign([], current, { [index]: image }))
+    } catch (error) {
+      issue(error.message)
+    } finally {
+      setPreparing(false)
+    }
+  }
+  return (
+    <Modal title="Report an issue">
+      <form
+        className="stack"
+        onSubmit={(event) => {
+          event.preventDefault()
+          act(
+            {
+              type: 'report',
+              kind: modal.kind,
+              target: modal.target,
+              id: modal.id,
+              item: modal.kind === 'costume' ? modal.target : undefined,
+              reason,
+              images: photos.filter(Boolean)
+            },
+            'Report sent to the administrator',
+            () => show(null)
+          )
+        }}
+      >
+        <p>Reports are private and reviewed by an administrator. Include relevant details only.</p>
+        <label>
+          What happened?
+          <textarea
+            required
+            minLength={8}
+            maxLength={500}
+            value={reason}
+            onChange={(event) => setReason(event.target.value)}
+          />
+        </label>
+        <div className="two">
+          {[0, 1].map((index) => (
+            <label key={index}>
+              {index === 0 ? 'Before photo (optional)' : 'After photo (optional)'}
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={(event) => addPhoto(index, event.target.files[0])}
+              />
+              {photos[index] && <small>Photo ready</small>}
+            </label>
+          ))}
+        </div>
+        <ErrorLine />
+        <button className="primary" disabled={busy || preparing || reason.trim().length < 8}>
+          {preparing ? 'Preparing photos…' : 'Submit report'}
+        </button>
+      </form>
+    </Modal>
+  )
+}
+function ResolveReport() {
+  const { modal, act, busy, show } = useShop()
+  const [resolution, setResolution] = useState('')
+  const [depositAdjustment, setDepositAdjustment] = useState(0)
+  return (
+    <Modal title="Resolve report">
+      <form
+        className="stack"
+        onSubmit={(event) => {
+          event.preventDefault()
+          act(
+            {
+              type: 'resolveReport',
+              id: modal.report.id,
+              resolution,
+              depositAdjustment: Number(depositAdjustment)
+            },
+            'Report resolved',
+            () => show(null)
+          )
+        }}
+      >
+        <p>{modal.report.reason}</p>
+        <label>
+          Resolution note
+          <textarea
+            required
+            minLength={5}
+            maxLength={500}
+            value={resolution}
+            onChange={(event) => setResolution(event.target.value)}
+          />
+        </label>
+        {modal.report.rental && (
+          <label>
+            Damage deposit adjustment (PHP, optional)
+            <input
+              type="number"
+              min="0"
+              max="99999"
+              step="1"
+              value={depositAdjustment}
+              onChange={(event) => setDepositAdjustment(event.target.value)}
+            />
+          </label>
+        )}
+        <ErrorLine />
+        <button className="primary" disabled={busy || resolution.trim().length < 5}>
+          Mark resolved
+        </button>
+      </form>
+    </Modal>
+  )
+}
 function Payment() {
   const { shop, modal, busy, act, show } = useShop()
   const r = shop.rentals.find((x) => x.id === modal.id),
@@ -2248,9 +3130,10 @@ function Payment() {
       <div className="stack">
         <div className="pair">
           <b>{r.name}</b>
-          <strong>{php(cost(r))}</strong>
+          <strong>{php(rentalTotal(r))}</strong>
         </div>
         <p>{range(r.from, r.to)}</p>
+        {!!r.deposit && <small>Includes {php(r.deposit)} refundable security deposit.</small>}
         {methods.map((m, i) => {
           const Icon = [CreditCard, Wallet, Landmark][i]
           return (
@@ -2462,14 +3345,18 @@ function Modals() {
   const Component = {
     login: Login,
     profile: Profile,
+    recoveryCodes: RecoveryCodes,
     item: Item,
     dates: FilterModal,
     filters: FilterModal,
     editor: Editor,
     review: Review,
+    reviewRental: ReviewRental,
     summary: Summary,
     payment: Payment,
-    currency: Currency
+    currency: Currency,
+    report: ReportModal,
+    resolveReport: ResolveReport
   }[m.type]
   if (Component) return <Component />
   if (m.type === 'confirm') {

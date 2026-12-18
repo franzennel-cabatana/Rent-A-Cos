@@ -69,6 +69,13 @@ export function HomeBanner({ config = defaultBanner, items, open, dark, blocked,
           />
         ))}
       </div>
+      <div className="petalDrift" aria-hidden="true">
+        <i />
+        <i />
+        <i />
+        <i />
+        <i />
+      </div>
       <div className="wrap heroInside">
         {children}
         <div className="slideBar">

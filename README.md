@@ -36,7 +36,7 @@ Open **Overview → Homepage banner → Edit slideshow** from the administrator 
 
 For best results use a 3:1 image, such as 1800 × 600 pixels. Position the main subject about two thirds of the way across. The banner crops to fill each screen. The app applies the color gradient separately, so you can replace the photo without editing it. Built-in slides have day and night versions. Your uploaded photos use the same file in both modes, with the matching theme overlay.
 
-Use the up and down buttons to change the order. The delay starts at one second per slide. The time selector changes it for all visitors, who can also pause or step through the pictures. Reduced-motion preferences start the carousel paused. **Restore original slideshow** removes custom pictures and resets the delay.
+Use the up and down buttons to change the order. The delay starts at five seconds per slide. The time selector changes it for all visitors, who can also pause or step through the pictures. Reduced-motion preferences start the carousel paused. **Restore original slideshow** removes custom pictures and resets the delay.
 
 ## Add photos and set costume sizes
 
@@ -45,6 +45,18 @@ In **My Store → Add costume** or **Edit**, add 3–5 different photos per list
 The 12 demo listings include three sample views each. Older owner listings with just one picture keep their cover. Add the missing photos to make them visible in the catalog again. Existing bookings keep their original cover.
 
 Owners set sizes separately for each costume in **My Store**. Choose any suggested sizes or type a custom label and press **Add size**. A costume can have one size, several options or a measurement range. **Fit and measurements** can include additional dimensions or adjustment notes. The size filter uses labels on the actual listings. The server checks the chosen size again when the owner approves a request.
+
+## Marketplace features
+
+The homepage highlights featured costumes and trending categories, remembers recently viewed listings in this browser, and rotates the banner every five seconds by default. Visitors can see verified-owner badges, a four-week availability calendar, costume condition, fit notes, pickup directions, and listing inclusions before requesting a rental. Owners can configure a refundable deposit, a per-day late fee, and zero to three cleaning-buffer days for each costume. A cleaning buffer blocks the following dates in both the calendar and server-side overlap checks.
+
+An approved reservation expires after 24 hours if payment is not confirmed. Rental progress records timestamps for the request, approval, payment, pickup and return. In-app reminders appear around pickup and return dates while the application is being used. Renters and owners can message one another within a rental, then leave one rating and written review each after return. Either participant can report a rental or account; renters can also report a costume and attach before/after evidence photos. Administrators review reports and can record a deposit adjustment.
+
+The deposit is included in the checkout total. At return, the app calculates the refund due after any configured late fee and administrator-recorded damage adjustment. **The app records these amounts but does not issue PayMongo refunds or collect excess late fees automatically**; settle those amounts with the renter through the payment provider and retain the transaction record. Use test-mode payments for demonstrations.
+
+Account recovery uses the verified email address when Resend is configured, or the test mailbox in demo mode. Each authenticator setup displays one-time MFA recovery codes; signed-in members can replace them from their profile. Recent sign-in times and browser identifiers are available in the profile. A new-browser sign-in creates an in-app alert. Administrators can suspend or reinstate accounts, and profile, suspension and report-resolution actions appear in the administrator activity log.
+
+The owner dashboard summarizes rental earnings, pending requests, overdue returns and most-rented costumes. The administrator overview shows revenue, pending verification, overdue rentals, open reports, most-rented costumes and a six-month revenue chart. Earnings and revenue are calculated from rental charges, not refundable deposits.
 
 ## Demonstrate a full rental
 
@@ -67,13 +79,15 @@ Use the profile menu to edit account details or log out. Changes to a legal name
 
 Copy `.env.example` to `.env` and restart the server to configure providers. Do not commit secrets. Each deployment should have its own fresh database and private key. Set `LOTUS_DEMO=false` and use a separate database for non-demo use. Never reuse demonstration accounts for real transactions.
 
-| Service | Setup and behavior |
-| --- | --- |
-| Frankfurter | The server requests PHP exchange rates from [Frankfurter](https://frankfurter.dev/). No account is required. Only the currency codes are sent. Conversion is for display only. |
-| Google Identity Services | Register the exact site origin as an authorized JavaScript origin and set `GOOGLE_CLIENT_ID`. Users can confirm the same email entered at registration. The server checks the signature, issuer, audience, expiration, nonce, verified email and address. |
-| Resend | Set `RESEND_API_KEY` and `LOTUS_SENDER` using a verified sender domain. Codes expire after ten minutes. Test mailbox addresses stay local during demo mode. |
-| PayMongo | Set `PAYMONGO_SECRET_KEY` to a merchant test key. Enable the appropriate card, GCash, Maya and direct online banking payment methods in the merchant account. Use an HTTPS origin accepted by the provider. The server creates the Checkout Session. Only a matching paid payment, reference, amount and currency update the rental. A user returning from checkout can also choose **Check payment**. |
-| Google Calendar and iCalendar | The app schedules events in both internal calendars upon payment. Google Calendar opens a prefilled event for the user to save. An ICS file contains both dates. No access to a personal calendar is required. |
+| Service                       | Setup and behavior                                                                                                                                                                                                                                                                                                                                                                                     |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Frankfurter                   | The server requests PHP exchange rates from [Frankfurter](https://frankfurter.dev/). No account is required. Only the currency codes are sent. Conversion is for display only.                                                                                                                                                                                                                         |
+| Google Identity Services      | Register the exact site origin as an authorized JavaScript origin and set `GOOGLE_CLIENT_ID`. Users can confirm the same email entered at registration. The server checks the signature, issuer, audience, expiration, nonce, verified email and address.                                                                                                                                              |
+| Resend                        | Set `RESEND_API_KEY` and `LOTUS_SENDER` using a verified sender domain. Codes expire after ten minutes. Test mailbox addresses stay local during demo mode.                                                                                                                                                                                                                                            |
+| PayMongo                      | Set `PAYMONGO_SECRET_KEY` to a merchant test key. Enable the appropriate card, GCash, Maya and direct online banking payment methods in the merchant account. Use an HTTPS origin accepted by the provider. The server creates the Checkout Session. Only a matching paid payment, reference, amount and currency update the rental. A user returning from checkout can also choose **Check payment**. |
+| Google Maps                   | Pickup locations open as Google Maps search/directions links. No API key or location tracking is used.                                                                                                                                                                                                                                                                                                 |
+| Google Calendar and iCalendar | The app schedules events in both internal calendars upon payment. Google Calendar opens a prefilled event for the user to save. An ICS file contains both dates. This is not background calendar synchronization and needs no access to a personal calendar.                                                                                                                                           |
+| Costume photo storage         | Listing and report photos are stored by the app in SQLite. Cloudinary upload/optimization is not enabled; configure a storage provider before using the app for production-scale media.                                                                                                                                                                                                                |
 
 ## Implementation and testing
 
@@ -88,6 +102,6 @@ Copy `.env.example` to `.env` and restart the server to configure providers. Do 
 
 Upload the source files, lockfile, migrations, tests, assets and documentation. Keep `.local/`, `.env`, generated `dist/` and `node_modules/` out of Git. The local database and private encryption key are stored together under `.local/`. Protect both and keep them private. Back up the directory before moving the app.
 
-The demo uses manual identity reviews and a simulated mailbox and checkout. Personal calendars require a user-initiated save. Before using real customer data, provide account recovery, secure backups, request throttling at the hosting boundary, payment webhooks and reconciliation, refund and merchant payout policies, and retention rules for profile data. The single-shop versioned state is intended for classroom traffic.
+The demo uses manual identity reviews and a simulated mailbox and checkout. Resend and PayMongo require provider credentials; Google Identity Services requires an authorized client ID. Personal calendars require a user-initiated save. Before using real customer data, configure secure backups, request throttling at the hosting boundary, payment webhooks and reconciliation, actual refund and merchant payout handling, and retention rules for profile data. The single-shop versioned state is intended for classroom traffic.
 
 The sample costume images are generated illustrations of cosplay photography. Character and franchise names identify the sample costumes. Replace them with owner-approved photos and listing details for a real store. Font and library notices are in `licenses/`.

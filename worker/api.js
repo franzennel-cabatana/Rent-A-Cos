@@ -7,6 +7,7 @@ import {
   duration,
   overlaps,
   booked,
+  rentalTotal,
   methods,
   categories,
   distinctSizes,
@@ -54,7 +55,10 @@ const initial = () => ({
   items: stock,
   rentals: [],
   favorites: [],
-  notes: []
+  notes: [],
+  reviews: [],
+  reports: [],
+  audit: []
 })
 const notify = (s, to, role, message, booking) => {
   s.notes.unshift({ id: id(), to, role, message, booking, at: Date.now(), read: false })
@@ -85,6 +89,8 @@ function project(s, role, env, auth) {
     enrolled: auth.enrolled,
     access: auth.access,
     secret: auth.secret,
+    recoveryCodes: auth.recoveryCodes,
+    resetComplete: auth.resetComplete,
     role,
     roles: role === 'Admin' ? ['Admin'] : ['Renter', 'Owner'],
     mode: mode(env),
@@ -95,7 +101,10 @@ function project(s, role, env, auth) {
     counts: {},
     people: [],
     favorites: [],
-    stores: []
+    stores: [],
+    reviews: [],
+    reports: [],
+    audit: []
   }
   if (!u && !admin && role === 'Admin') return base
   const visible = (i) =>
@@ -108,11 +117,17 @@ function project(s, role, env, auth) {
     .map(({ checkout, ...r }) => ({ ...r, hasCheckout: !!checkout }))
   const notes = s.notes.filter((n) => n.to === (admin ? 'admin' : u?.id) && n.role === role)
   const { uid, ...profile } = u || {}
+  if (auth.member?.loginHistory) profile.loginHistory = auth.member.loginHistory.slice(0, 10)
   return {
     ...base,
     items: items.map((i) => ({
       ...i,
-      ownerName: publicOwner(s.people.find((p) => p.id === i.owner)).name
+      ownerName: publicOwner(s.people.find((p) => p.id === i.owner)).name,
+      ownerVerified: publicOwner(s.people.find((p) => p.id === i.owner)).verified,
+      rating: averageRating(s.reviews, i.id),
+      reviewCount: (s.reviews || []).filter(
+        (review) => review.item === i.id && review.role === 'Renter'
+      ).length
     })),
     rentals,
     profile,
@@ -121,14 +136,33 @@ function project(s, role, env, auth) {
       .map(publicOwner),
     holds:
       role !== 'Admin'
-        ? s.rentals.filter(booked).map(({ item, from, to }) => ({ item, from, to }))
+        ? s.rentals
+            .filter(
+              (r) =>
+                booked(r) ||
+                (r.status === 'Returned' && plusDay(r.to, r.cleaningBufferDays || 0) >= phDate())
+            )
+            .map((r) => ({
+              item: r.item,
+              from: r.from,
+              to: plusDay(r.to, r.cleaningBufferDays || 0)
+            }))
         : [],
     notes: notes.slice(0, 60),
     counts: { [role]: notes.filter((n) => !n.read).length },
     favorites: s.favorites.filter((f) => f.user === u?.id).map((f) => f.item),
     people: admin ? s.people.filter((p) => p.uid).map(({ uid, ...p }) => p) : [],
+    reviews: (s.reviews || []).filter((review) => items.some((item) => item.id === review.item)),
+    reports: admin ? s.reports || [] : [],
+    audit: admin ? (s.audit || []).slice(0, 100) : [],
     name: admin ? 'Administrator' : u?.name || role
   }
+}
+function averageRating(reviews, item) {
+  const rows = (reviews || []).filter((review) => review.item === item && review.role === 'Renter')
+  return rows.length
+    ? Math.round((rows.reduce((sum, review) => sum + review.rating, 0) / rows.length) * 10) / 10
+    : 0
 }
 function verifyDates(r) {
   for (const d of [r.from, r.to])
@@ -145,10 +179,22 @@ function verifyDates(r) {
   )
 }
 function availability(s, r) {
+  const end = plusDay(r.to, r.cleaningBufferDays || 0)
   valid(
-    !s.rentals.some((x) => x.item === r.item && x.id !== r.id && booked(x) && overlaps(x, r)),
+    !s.rentals.some((x) => {
+      if (x.item !== r.item || x.id === r.id || (!booked(x) && x.status !== 'Returned')) return false
+      return overlaps(
+        { from: r.from, to: end },
+        { from: x.from, to: plusDay(x.to, x.cleaningBufferDays || 0) }
+      )
+    }),
     'These dates are reserved. Please choose another date range.'
   )
+}
+function audit(s, action, actor, target) {
+  s.audit ||= []
+  s.audit.unshift({ id: id(), action, actor: actor.email || actor.id, target, at: Date.now() })
+  s.audit = s.audit.slice(0, 500)
 }
 // Generate storage keys on the server. Keep large file data out of the shop document.
 function stagePhoto(src, pending) {
@@ -207,7 +253,7 @@ async function change(s, u, role, a, env, origin, pending) {
   const item = s.items.find((i) => i.id === a.item)
   const r = s.rentals.find((i) => i.id === a.id)
   const manage = admin || (owner && item?.owner === u.id)
-  if (!admin && !['read', 'favorite', 'profile', 'submit'].includes(a.type))
+  if (!admin && !['read', 'favorite', 'profile', 'submit', 'report'].includes(a.type))
     check(u.verification === 'Verified', 'Verify your profile before continuing.')
 
   switch (a.type) {
@@ -313,6 +359,138 @@ async function change(s, u, role, a, env, origin, pending) {
       p.reviewed = Date.now()
       p.reason = a.approve ? '' : text(a.reason, 200)
       notify(s, p.id, p.role, 'Your profile was ' + p.verification.toLowerCase() + '. ' + p.reason)
+      audit(s, 'Profile ' + p.verification.toLowerCase(), u, p.id)
+      break
+    }
+    case 'suspend': {
+      check(admin)
+      const person = s.people.find((p) => p.id === a.id && p.uid)
+      valid(person, 'Select a member account.')
+      const member = s.members.find((m) => m.uid === person.uid && m.role === person.role)
+      valid(member, 'The member account could not be found.')
+      member.suspended = a.suspend === true
+      person.suspended = member.suspended
+      audit(s, member.suspended ? 'Account suspended' : 'Account reinstated', u, person.id)
+      notify(
+        s,
+        person.id,
+        person.role,
+        member.suspended
+          ? 'Your account has been suspended. Contact the administrator.'
+          : 'Your account has been reinstated.'
+      )
+      break
+    }
+    case 'message': {
+      valid(
+        r && (r.renter === u.id || r.owner === u.id) && role !== 'Admin',
+        'You cannot message participants in this rental.'
+      )
+      const body = text(a.message, 1000)
+      r.messages ||= []
+      const message = { id: id(), sender: u.id, name: u.name, role, body, at: Date.now() }
+      r.messages.push(message)
+      valid(r.messages.length <= 500, 'This conversation has reached its message limit.')
+      const recipient = role === 'Owner' ? r.renter : r.owner
+      notify(
+        s,
+        recipient,
+        role === 'Owner' ? 'Renter' : 'Owner',
+        'New message about ' + r.name + '.',
+        r.id
+      )
+      break
+    }
+    case 'reviewRental': {
+      valid(
+        r && r.status === 'Returned' && role !== 'Admin' && (r.renter === u.id || r.owner === u.id),
+        'Reviews are available to rental participants after a return.'
+      )
+      s.reviews ||= []
+      valid(
+        !s.reviews.some((review) => review.rental === r.id && review.author === u.id),
+        'You have already reviewed this rental.'
+      )
+      valid(
+        Number.isInteger(a.rating) && a.rating >= 1 && a.rating <= 5,
+        'Choose a rating from 1 to 5.'
+      )
+      const body = text(a.body, 1000)
+      valid(body.length >= 5, 'Write at least 5 characters in your review.')
+      s.reviews.unshift({
+        id: id(),
+        rental: r.id,
+        item: r.item,
+        author: u.id,
+        authorName: u.name,
+        role,
+        rating: a.rating,
+        body,
+        at: Date.now()
+      })
+      break
+    }
+    case 'report': {
+      valid(role !== 'Admin' && ['Renter', 'Owner'].includes(role), 'Select a report type.')
+      const target = text(a.target, 100)
+      const kind = text(a.kind, 20)
+      valid(['rental', 'costume', 'member'].includes(kind), 'Select a valid report type.')
+      if (kind === 'rental')
+        valid(r && (r.renter === u.id || r.owner === u.id), 'You cannot report this rental.')
+      if (kind === 'costume') valid(item, 'This costume could not be found.')
+      if (kind === 'member')
+        valid(
+          s.people.some((person) => person.id === target),
+          'This member could not be found.'
+        )
+      s.reports ||= []
+      const reason = text(a.reason, 500)
+      valid(reason.length >= 8, 'Describe the issue in at least 8 characters.')
+      s.reports.unshift({
+        id: id(),
+        kind,
+        target,
+        rental: kind === 'rental' ? r.id : a.id || '',
+        item: kind === 'costume' ? item.id : r?.item || '',
+        reporter: u.id,
+        reporterName: u.name,
+        reason,
+        photos: a.uploads || [],
+        status: 'Open',
+        created: Date.now()
+      })
+      s.reports = s.reports.slice(0, 1000)
+      notify(s, 'admin', 'Admin', 'A new ' + kind + ' report needs review.')
+      break
+    }
+    case 'resolveReport': {
+      check(admin)
+      const report = (s.reports || []).find((entry) => entry.id === a.id && entry.status === 'Open')
+      valid(report, 'This report is already resolved or unavailable.')
+      report.status = 'Resolved'
+      report.resolvedAt = Date.now()
+      report.resolution = text(a.resolution, 500)
+      const rental = s.rentals.find((entry) => entry.id === report.rental)
+      const adjustment = Number(a.depositAdjustment || 0)
+      valid(
+        Number.isInteger(adjustment) && adjustment >= 0 && adjustment <= 99999,
+        'Use a non-negative whole-peso deposit adjustment.'
+      )
+      if (adjustment) {
+        valid(
+          rental?.status === 'Returned' && adjustment <= (rental.deposit || 0),
+          'A deposit adjustment requires a returned rental and cannot exceed its deposit.'
+        )
+        rental.damageDeduction = adjustment
+        rental.depositRefund = Math.max(0, (rental.deposit || 0) - (rental.lateFee || 0) - adjustment)
+      }
+      audit(s, 'Report resolved', u, report.id)
+      notify(
+        s,
+        report.reporter,
+        s.people.find((p) => p.id === report.reporter)?.role || 'Renter',
+        'An administrator reviewed your report.'
+      )
       break
     }
     case 'favorite':
@@ -339,6 +517,11 @@ async function change(s, u, role, a, env, origin, pending) {
         'Add at least one size. Each label can be up to 80 characters.'
       )
       const photos = await listingPhotos(v.photos, item, pending, env.DB)
+      const condition = v.condition === undefined ? 'Good' : v.condition
+      valid(
+        ['New', 'Excellent', 'Good', 'Fair'].includes(condition),
+        'Choose a valid costume condition.'
+      )
       const data = {
         name: text(v.name),
         series: text(v.series),
@@ -346,6 +529,10 @@ async function change(s, u, role, a, env, origin, pending) {
         price: v.price,
         sizes: distinctSizes(v.sizes),
         fitNotes: text(v.fitNotes || '', 400, true),
+        condition,
+        deposit: Number(v.deposit || 0),
+        lateFeePerDay: Number(v.lateFeePerDay || 0),
+        cleaningBufferDays: Number(v.cleaningBufferDays || 0),
         includes: text(v.includes, 500),
         location: text(v.location, 180),
         photos,
@@ -354,8 +541,20 @@ async function change(s, u, role, a, env, origin, pending) {
         status: v.status
       }
       valid(['Open to Rent', 'Rented', 'Unavailable'].includes(v.status), 'Choose a valid status.')
+      valid(
+        Number.isInteger(data.deposit) &&
+          data.deposit >= 0 &&
+          data.deposit <= 99999 &&
+          Number.isInteger(data.lateFeePerDay) &&
+          data.lateFeePerDay >= 0 &&
+          data.lateFeePerDay <= 99999 &&
+          Number.isInteger(data.cleaningBufferDays) &&
+          data.cleaningBufferDays >= 0 &&
+          data.cleaningBufferDays <= 3,
+        'Use whole-peso deposit and late-fee amounts, and a 0–3 day cleaning buffer.'
+      )
       if (item) Object.assign(item, data)
-      else s.items.unshift({ ...data, id: id(), owner: admin ? 'studio' : u.id })
+      else s.items.unshift({ ...data, id: id(), owner: admin ? 'studio' : u.id, created: Date.now() })
       break
     }
     case 'toggle':
@@ -403,6 +602,10 @@ async function change(s, u, role, a, env, origin, pending) {
         owner: item.owner,
         ownerName: publicOwner(seller).name,
         rules: item.rules,
+        condition: item.condition || 'Good',
+        deposit: item.deposit || 0,
+        lateFeePerDay: item.lateFeePerDay || 0,
+        cleaningBufferDays: item.cleaningBufferDays || 0,
         acceptedAt: Date.now(),
         renter: u.id,
         renterName: u.name,
@@ -411,7 +614,8 @@ async function change(s, u, role, a, env, origin, pending) {
         size: a.size,
         note: text(a.note || '', 300, true),
         status: 'Pending',
-        created: Date.now()
+        created: r?.created || Date.now(),
+        history: r?.history || [{ status: 'Pending', at: Date.now() }]
       }
       verifyDates(next)
       availability(s, next)
@@ -440,6 +644,7 @@ async function change(s, u, role, a, env, origin, pending) {
     case 'approve':
     case 'decline': {
       check(owner && r && r.owner === u.id && r.status === 'Pending')
+      r.history ||= [{ status: 'Pending', at: r.created || Date.now() }]
       if (a.type === 'approve') {
         const listing = s.items.find((i) => i.id === r.item)
         valid(listing?.status === 'Open to Rent', 'Reopen this listing before approving.')
@@ -450,12 +655,26 @@ async function change(s, u, role, a, env, origin, pending) {
         verifyDates(r)
         availability(s, r)
         r.status = 'Approved'
+        r.approvedAt = Date.now()
+        r.history.push({ status: 'Approved', at: r.approvedAt })
         for (const x of s.rentals)
-          if (x.status === 'Pending' && x.item === r.item && overlaps(x, r)) {
+          if (
+            x.status === 'Pending' &&
+            x.item === r.item &&
+            overlaps(
+              { from: x.from, to: plusDay(x.to, x.cleaningBufferDays || 0) },
+              { from: r.from, to: plusDay(r.to, r.cleaningBufferDays || 0) }
+            )
+          ) {
             x.status = 'Declined'
+            x.history ||= [{ status: 'Pending', at: x.created }]
+            x.history.push({ status: x.status, at: Date.now() })
             notify(s, x.renter, 'Renter', x.name + ' is no longer available for those dates.', x.id)
           }
-      } else r.status = 'Declined'
+      } else {
+        r.status = 'Declined'
+        r.history.push({ status: r.status, at: Date.now() })
+      }
       notify(
         s,
         r.renter,
@@ -479,6 +698,8 @@ async function change(s, u, role, a, env, origin, pending) {
           !r.checkout
       )
       r.status = 'Cancelled'
+      r.history ||= [{ status: 'Pending', at: r.created }]
+      r.history.push({ status: r.status, at: Date.now() })
       notify(s, r.owner, 'Owner', 'The request for ' + r.name + ' was cancelled.', r.id)
       if (admin)
         notify(
@@ -519,6 +740,8 @@ async function change(s, u, role, a, env, origin, pending) {
       }
       r.status = 'Paid'
       r.paidAt = Date.now()
+      r.history ||= [{ status: 'Pending', at: r.created }]
+      r.history.push({ status: 'Paid', at: r.paidAt })
       r.mode = mode(env)
       for (const [to, k] of [
         [r.owner, 'Owner'],
@@ -533,6 +756,18 @@ async function change(s, u, role, a, env, origin, pending) {
       const give = a.type === 'handoff'
       valid(r.status === (give ? 'Paid' : 'Picked up'), 'This booking has already changed.')
       r.status = give ? 'Picked up' : 'Returned'
+      const changedAt = Date.now()
+      r.history ||= [{ status: 'Pending', at: r.created }]
+      r.history.push({ status: r.status, at: changedAt })
+      if (give) r.pickedUpAt = changedAt
+      else {
+        r.returnedAt = changedAt
+        const lateDays = Math.max(0, duration(r.to, phDate(changedAt)))
+        r.lateDays = lateDays
+        r.lateFee = lateDays * (r.lateFeePerDay || 0)
+        r.depositRefund = Math.max(0, (r.deposit || 0) - r.lateFee)
+        if (r.lateFee > (r.deposit || 0)) r.additionalLateFee = r.lateFee - (r.deposit || 0)
+      }
       const listing = s.items.find((i) => i.id === r.item)
       if (listing && listing.status !== 'Unavailable') listing.status = give ? 'Rented' : 'Open to Rent'
       notify(s, r.renter, 'Renter', r.name + ' was ' + r.status.toLowerCase() + '.', r.id)
@@ -542,6 +777,37 @@ async function change(s, u, role, a, env, origin, pending) {
       throw new Problem('Unknown action.')
   }
   return {}
+}
+function maintain(s, now = Date.now()) {
+  let changed = false
+  for (const r of s.rentals) {
+    r.reminders ||= []
+    if (r.status === 'Approved' && r.approvedAt && now - r.approvedAt >= 86400000) {
+      r.status = 'Expired'
+      r.history ||= [{ status: 'Pending', at: r.created }]
+      r.history.push({ status: 'Expired', at: now })
+      notify(s, r.renter, 'Renter', 'Your unpaid reservation for ' + r.name + ' expired.', r.id)
+      notify(s, r.owner, 'Owner', 'The unpaid reservation for ' + r.name + ' expired.', r.id)
+      changed = true
+      continue
+    }
+    if (!['Paid', 'Picked up'].includes(r.status)) continue
+    const today = phDate(now)
+    for (const [key, date, label] of [
+      ['pickup', r.from, 'pickup'],
+      ['return', r.to, 'return']
+    ]) {
+      const days = duration(today, date)
+      if (days >= 0 && days <= 1 && !r.reminders.includes(key)) {
+        r.reminders.push(key)
+        const text = label === 'pickup' ? 'Pickup' : 'Return'
+        notify(s, r.renter, 'Renter', text + ' reminder for ' + r.name + ' on ' + date + '.', r.id)
+        notify(s, r.owner, 'Owner', text + ' reminder for ' + r.name + ' on ' + date + '.', r.id)
+        changed = true
+      }
+    }
+  }
+  return changed
 }
 export async function api(req, env) {
   try {
@@ -591,7 +857,10 @@ export async function api(req, env) {
         throw new Problem('Invalid request.')
       }
       valid(typeof a?.type === 'string', 'Select an action.')
-      valid(a.type === 'save' || raw.length < 560000, 'Please choose a smaller image.')
+      valid(
+        a.type === 'save' || (a.type === 'report' ? raw.length < 1100000 : raw.length < 560000),
+        'Please choose a smaller image.'
+      )
     }
     const role = url.searchParams.get('role') || 'Renter'
     check(['Renter', 'Owner', 'Admin'].includes(role))
@@ -606,6 +875,7 @@ export async function api(req, env) {
     const s = JSON.parse(row.content)
     const auth = await authenticate(s, role, req, a, env)
     // Upgrade bundled samples, and keep an owner's existing cover when editing older posts.
+    const maintained = maintain(s)
     for (const item of s.items) {
       if (!item.photos) {
         const sample = stock.find((x) => x.id === item.id && item.photo === x.photo)
@@ -626,16 +896,34 @@ export async function api(req, env) {
       : null
     let extra = {}
     const mutation =
-      post && !['begin', 'unlock', 'logout', 'register', 'email', 'resend', 'login'].includes(a.type)
-    if (auth.changed || mutation) {
+      post &&
+      ![
+        'begin',
+        'unlock',
+        'logout',
+        'register',
+        'email',
+        'resend',
+        'login',
+        'reset-start',
+        'reset-finish',
+        'recovery-codes'
+      ].includes(a.type)
+    if (auth.changed || mutation || maintained) {
       if (mutation) {
         check(!!u, 'Please unlock your profile with your authenticator.', 401)
         delete a.upload
+        delete a.uploads
         const bannerUpload = a.type === 'banner' && ['add', 'edit'].includes(a.op)
         if (bannerUpload && a.image) {
           check(role === 'Admin')
           a.upload = stagePhoto(a.image, pending)
         }
+        if (a.type === 'report' && Array.isArray(a.images)) {
+          valid(a.images.length <= 2, 'Attach no more than two evidence photos.')
+          a.uploads = a.images.map((image) => stagePhoto(image, pending))
+        }
+        delete a.images
         extra = await change(s, u, role, a, env, url.origin, pending)
       }
       let result

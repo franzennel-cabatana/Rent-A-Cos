@@ -3,6 +3,14 @@ const base32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
 const random = (n) => crypto.getRandomValues(new Uint8Array(n))
 const to64 = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes)))
 const from64 = (value) => Uint8Array.from(atob(value), (c) => c.charCodeAt(0))
+async function recoverySet() {
+  const codes = Array.from({ length: 8 }, () =>
+    Array.from(random(8), (value) => value.toString(16).padStart(2, '0'))
+      .join('')
+      .toUpperCase()
+  )
+  return { codes, hashes: await Promise.all(codes.map(digest)) }
+}
 async function digest(token) {
   return to64(await crypto.subtle.digest('SHA-256', encoder.encode(token)))
 }
@@ -96,7 +104,9 @@ export async function authenticate(s, role, req, a, env) {
   const now = Date.now(),
     token = req.headers.get('X-Lotus-Auth')
   const hash = token && (await digest(token))
-  const member = hash && s.members.find((m) => m.role === role && m.token === hash && m.expires > now)
+  const member =
+    hash &&
+    s.members.find((m) => m.role === role && m.token === hash && m.expires > now && !m.suspended)
   const demo = env.LOTUS_DEMO === 'true' && !env.PAYMONGO_SECRET_KEY?.startsWith('sk_live_')
   const base = {
     authenticated: !!member,
@@ -110,7 +120,20 @@ export async function authenticate(s, role, req, a, env) {
     if (member) delete member.token
     return { ...base, authenticated: false, member: null, changed: !!member }
   }
-  if (!['login', 'register', 'email', 'begin', 'unlock', 'resend'].includes(a.type)) return base
+  if (
+    ![
+      'login',
+      'register',
+      'email',
+      'begin',
+      'unlock',
+      'resend',
+      'reset-start',
+      'reset-finish',
+      'recovery-codes'
+    ].includes(a.type)
+  )
+    return base
   const admin = role === 'Admin'
   const email = admin
     ? 'admin'
@@ -120,13 +143,15 @@ export async function authenticate(s, role, req, a, env) {
   if (!admin && (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 180))
     return fail('Enter a valid email address.')
   let m = s.members.find((x) => x.email === email && x.role === role)
+  if (m?.suspended) return fail('This account is suspended. Contact the administrator.')
   if (m?.cooldown > now) return fail('Too many attempts. Try again in five minutes.')
   function failed(message) {
-    if (m) {
-      m.failed = (m.failed || 0) + 1
-      if (m.failed >= 5) {
-        m.failed = 0
-        m.cooldown = now + 300000
+    const account = m || member
+    if (account) {
+      account.failed = (account.failed || 0) + 1
+      if (account.failed >= 5) {
+        account.failed = 0
+        account.cooldown = now + 300000
       }
     }
     return fail(message, !!m)
@@ -152,6 +177,61 @@ export async function authenticate(s, role, req, a, env) {
     m.proof = await digest(code + m.uid + env.LOTUS_MFA_KEY)
     m.sent = now
     return demoMail ? { demoCode: code } : { delivery: 'sent' }
+  }
+  if (a.type === 'reset-start') {
+    if (!m || !m.verifiedEmail) return { ...base, resetStarted: true, challenge: to64(random(32)) }
+    if (!demoMail && !base.emailOTP)
+      return fail('Password reset email is not configured. Contact the administrator.')
+    const challenge = to64(random(32))
+    m.challenge = await digest(challenge)
+    m.until = now + 900000
+    const mail = await sendCode()
+    return { ...base, changed: true, challenge, resetStarted: true, ...mail }
+  }
+  if (a.type === 'reset-finish') {
+    if (
+      !m ||
+      !m.verifiedEmail ||
+      !a.challenge ||
+      m.challenge !== (await digest(a.challenge)) ||
+      m.until < now ||
+      !m.proof ||
+      now - m.sent > 600000 ||
+      m.proof !== (await digest(a.proof + m.uid + env.LOTUS_MFA_KEY))
+    )
+      return failed('The reset code is incorrect or expired. Request a new one.')
+    if (typeof a.password !== 'string' || a.password.length < 10 || a.password.length > 120)
+      return fail('Use a password of 10–120 characters.')
+    m.salt = to64(random(16))
+    m.iterations = 600000
+    try {
+      m.password = await hashPassword(a.password, m.salt, m.iterations)
+    } catch (error) {
+      if (!/iteration|100000/i.test(error.message)) throw error
+      m.iterations = 100000
+      m.password = await hashPassword(a.password, m.salt, m.iterations)
+    }
+    delete m.token
+    delete m.proof
+    delete m.challenge
+    m.failed = 0
+    return { ...base, changed: true, resetComplete: true }
+  }
+  if (a.type === 'recovery-codes') {
+    if (!member) return fail('Sign in before creating recovery codes.')
+    if (!member.seed || !/^\d{6}$/.test(a.code || ''))
+      return fail('Enter a current authenticator code to replace recovery codes.')
+    const secret = await reveal(env, member.seed, member.uid)
+    const step = Math.floor(now / 30000)
+    let match = 0
+    for (const counter of [step - 1, step, step + 1])
+      if (counter > (member.last || 0) && a.code === (await otp(secret, counter))) match = counter
+    if (!match) return failed('Enter a fresh authenticator code.')
+    member.last = match
+    member.failed = 0
+    const { codes, hashes } = await recoverySet()
+    member.recoveryCodes = hashes
+    return { ...base, changed: true, recoveryCodes: codes }
   }
   if (a.type === 'register' || a.type === 'login') {
     if (typeof a.password !== 'string' || a.password.length > 120) return fail('Invalid password.')
@@ -240,10 +320,21 @@ export async function authenticate(s, role, req, a, env) {
     let match = 0
     for (const c of [step - 1, step, step + 1])
       if (c > (m.last || 0) && a.code === (await otp(secret, c))) match = c
-    if (!match) return failed('Invalid or already used code. Enter a fresh authenticator code.')
+    let recovered = false
+    if (!match && typeof a.code === 'string') {
+      const codeHash = await digest(a.code.trim().toUpperCase())
+      const index = (m.recoveryCodes || []).indexOf(codeHash)
+      if (index >= 0) {
+        m.recoveryCodes.splice(index, 1)
+        recovered = true
+      }
+    }
+    if (!match && !recovered)
+      return failed('Invalid or already used code. Enter a fresh authenticator or recovery code.')
     const access = to64(random(32))
+    const firstEnrollment = !m.enrolled
     Object.assign(m, {
-      last: match,
+      last: match || m.last || 0,
       enrolled: true,
       failed: 0,
       token: await digest(access),
@@ -265,7 +356,33 @@ export async function authenticate(s, role, req, a, env) {
         Object.assign(person, { uid: m.uid, role, verification: 'Unverified', email: m.email })
       }
     }
-    return { ...base, authenticated: true, changed: true, member: m, access }
+    const userAgent = (req.headers.get('User-Agent') || 'Unknown browser').slice(0, 200)
+    m.loginHistory ||= []
+    const previous = m.loginHistory[0]
+    m.loginHistory.unshift({ at: now, userAgent: userAgent.slice(0, 200) })
+    m.loginHistory = m.loginHistory.slice(0, 20)
+    if (previous && previous.userAgent !== userAgent && role !== 'Admin') {
+      s.notes ||= []
+      s.notes.unshift({
+        id: crypto.randomUUID(),
+        to: m.id,
+        role,
+        message: 'A sign-in from a new browser was recorded. If this was not you, reset your password.',
+        at: now,
+        read: false
+      })
+      s.notes = s.notes.slice(0, 1500)
+    }
+    const codes = firstEnrollment ? await recoverySet() : null
+    if (codes) m.recoveryCodes = codes.hashes
+    return {
+      ...base,
+      authenticated: true,
+      changed: true,
+      member: m,
+      access,
+      recoveryCodes: codes?.codes
+    }
   }
   return fail('Start the sign-in process again.')
 }

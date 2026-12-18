@@ -49,7 +49,7 @@ test('Light and dark themes, slideshow playback, signup, email, authenticator an
     return key
   })
   t.mock.method(globalThis, 'clearInterval', (key) => timers.delete(key))
-  const slideshowTimer = () => Array.from(timers.values()).find((t) => t.ms === 1000)
+  const slideshowTimer = () => Array.from(timers.values()).find((t) => t.ms === 5000)
   t.mock.method(globalThis, 'fetch', async (path, options = {}) => {
     if (path === '/api/rates') return Response.json({ error: 'Offline test' })
     const req = new Request(new URL(path, url), {
@@ -138,6 +138,8 @@ test('Light and dark themes, slideshow playback, signup, email, authenticator an
   await poll(() => el('dialog code'))
   fill('input', await otp(el('dialog code').textContent, Math.floor(Date.now() / 30000)))
   click('Verify and log in')
+  await poll(() => el('dialog .recoveryCodes code'))
+  fireEvent.click(el('dialog .primary'))
   await poll(() => el('dialog input[type=tel]'))
   fill('input', 'Test Renter')
   fill('input[type=tel]', '09000000001')

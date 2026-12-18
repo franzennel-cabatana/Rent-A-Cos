@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { randomBytes, createHash } from 'node:crypto'
 import { api } from '../worker/api.js'
 import { otp } from '../worker/auth.js'
-import { catalogSizes, eventsOf, plusDay, phDate, stock } from '../app/shared.js'
+import { catalogSizes, eventsOf, plusDay, phDate, rentalTotal, stock } from '../app/shared.js'
 import { google, ics } from '../app/calendar.js'
 import { localDB } from '../scripts/local-db.mjs'
 import { paymentResult, createSession } from '../worker/payment.js'
@@ -62,6 +62,7 @@ function client(role, email) {
       const success = await this.call({ type: 'unlock', email, challenge, code })
       assert.ok(success.access && success.authenticated)
       this.token = success.access
+      this.recoveryCodes = success.recoveryCodes || []
       await this.call({ type: 'unlock', email, challenge, code }, 400)
       const view = await this.call()
       assert.ok(view.authenticated)
@@ -202,7 +203,11 @@ test('Custom size labels and measurements stay with each listing and are checked
     ...stock[1],
     photos: uploads.slice(0, 3),
     sizes: [' One size ', '3XL', '3xl', 'Waist  28–30 in'],
-    fitNotes: ' Adjustable. '
+    fitNotes: ' Adjustable. ',
+    condition: 'Excellent',
+    deposit: 300,
+    lateFeePerDay: 75,
+    cleaningBufferDays: 1
   }
   for (const sizes of [[], [' '], ['hello'.repeat(17)]])
     await owner.call({ type: 'save', values: { ...values, sizes } }, 400)
@@ -210,6 +215,10 @@ test('Custom size labels and measurements stay with each listing and are checked
   const { id: item, photos } = listing
   assert.deepEqual(listing.sizes, ['One size', '3XL', 'Waist 28–30 in'])
   assert.equal(listing.fitNotes, 'Adjustable.')
+  assert.equal(listing.condition, 'Excellent')
+  assert.equal(listing.deposit, 300)
+  assert.equal(listing.lateFeePerDay, 75)
+  assert.equal(listing.cleaningBufferDays, 1)
   assert.ok(catalogSizes((await renter.call()).items).includes('Waist 28–30 in'))
   const request = {
     type: 'request',
@@ -223,10 +232,21 @@ test('Custom size labels and measurements stay with each listing and are checked
   }
   await renter.call({ ...request, size: 'M' }, 400)
   const id = (await renter.call(request)).rentals[0].id
+  const rental = (await renter.call()).rentals.find((entry) => entry.id === id)
+  assert.equal(rental.deposit, 300)
+  assert.equal(rental.cleaningBufferDays, 1)
   await owner.call({ type: 'save', item, values: { ...values, photos, sizes: ['One size'] } })
   await owner.call({ type: 'approve', id }, 400)
   await renter.call({ ...request, id, size: 'One size' })
   await owner.call({ type: 'approve', id })
+  await renter.call(
+    {
+      ...request,
+      from: plusDay(request.to, 1),
+      to: plusDay(request.to, 2)
+    },
+    400
+  )
   await renter.call({ type: 'cancel', id })
   await owner.call({ type: 'delete', item })
   assert.equal((await api(new Request(origin + photos[0]), env)).status, 200)
@@ -304,13 +324,145 @@ test('Cancellation, decline, logout and revoked sessions', async () => {
   assert.equal((await renter.call()).authenticated, false)
   await renter.call({ type: 'read' }, 401)
 })
+test('MFA recovery codes are one-time and a verified email can reset a password', async (t) => {
+  const code = renter.recoveryCodes.shift()
+  assert.match(code, /^[A-F0-9]{16}$/)
+  const next = randomBytes(24).toString('base64')
+  const now = Date.now()
+  t.mock.method(Date, 'now', () => now + 60000)
+  const started = await renter.call({ type: 'reset-start', email: renter.email })
+  assert.match(started.demoCode, /^[0-9]{6}$/)
+  const reset = await renter.call({
+    type: 'reset-finish',
+    email: renter.email,
+    challenge: started.challenge,
+    proof: started.demoCode,
+    password: next
+  })
+  assert.equal(reset.resetComplete, true)
+  await renter.call({ type: 'login', email: renter.email, password }, 400)
+  const login = await renter.call({ type: 'login', email: renter.email, password: next })
+  const success = await renter.call({
+    type: 'unlock',
+    email: renter.email,
+    challenge: login.challenge,
+    code
+  })
+  renter.token = success.access
+  assert.equal(success.authenticated, true)
+  await renter.call({ type: 'logout' })
+  const relogin = await renter.call({ type: 'login', email: renter.email, password: next })
+  await renter.call({ type: 'unlock', email: renter.email, challenge: relogin.challenge, code }, 400)
+  const restored = await renter.call({
+    type: 'unlock',
+    email: renter.email,
+    challenge: relogin.challenge,
+    code: renter.recoveryCodes.shift()
+  })
+  renter.token = restored.access
+})
+test('Rental messages, verified reviews and photo-backed reports stay participant-scoped', async () => {
+  const values = {
+    ...stock[3],
+    photos: uploads.slice(0, 3),
+    name: 'Trust flow costume',
+    deposit: 300,
+    cleaningBufferDays: 0
+  }
+  const listing = (await owner.call({ type: 'save', values })).items[0]
+  const request = {
+    type: 'request',
+    item: listing.id,
+    from: plusDay(phDate(), 5),
+    to: plusDay(phDate(), 7),
+    size: values.sizes[0],
+    price: values.price,
+    rules: values.rules,
+    agreed: true
+  }
+  const booking = (await renter.call(request)).rentals[0]
+  const id = booking.id
+  await renter.call({ type: 'message', id, message: 'Please confirm the accessory set.' })
+  assert.equal(
+    (await owner.call()).rentals.find((r) => r.id === id).messages[0].body,
+    'Please confirm the accessory set.'
+  )
+  await owner.call({ type: 'message', id, message: 'All listed pieces are included.' })
+  await owner.call({ type: 'approve', id })
+  await renter.call({ type: 'pay', id, method: 'Card', demo: true })
+  await owner.call({ type: 'handoff', id })
+  await owner.call({ type: 'return', id })
+  let rental = (await renter.call()).rentals.find((r) => r.id === id)
+  assert.deepEqual(
+    rental.history.map((entry) => entry.status),
+    ['Pending', 'Approved', 'Paid', 'Picked up', 'Returned']
+  )
+  assert.equal(rental.depositRefund, 300)
+  await renter.call({ type: 'reviewRental', id, rating: 4, body: 'Clean and exactly as described.' })
+  await renter.call(
+    { type: 'reviewRental', id, rating: 4, body: 'A second review is not allowed.' },
+    400
+  )
+  await owner.call({ type: 'reviewRental', id, rating: 5, body: 'Returned in good condition.' })
+  assert.equal((await renter.call()).items.find((item) => item.id === listing.id).rating, 4)
+  await owner.call({
+    type: 'report',
+    kind: 'rental',
+    target: id,
+    id,
+    reason: 'One item appeared damaged after return.',
+    images: uploads.slice(0, 2)
+  })
+  const report = (await admin.call()).reports[0]
+  assert.equal(report.photos.length, 2)
+  await admin.call({
+    type: 'resolveReport',
+    id: report.id,
+    resolution: 'Inspection confirmed a partial deposit deduction.',
+    depositAdjustment: 100
+  })
+  rental = (await renter.call()).rentals.find((r) => r.id === id)
+  assert.equal(rental.damageDeduction, 100)
+  assert.equal(rental.depositRefund, 200)
+  assert.equal((await admin.call()).reports[0].status, 'Resolved')
+})
+test('Approved reservations expire after one day and administrators can suspend accounts', async () => {
+  const listing = (
+    await owner.call({
+      type: 'save',
+      values: { ...stock[2], photos: uploads.slice(0, 3), name: 'Expiration flow costume' }
+    })
+  ).items[0]
+  const request = await renter.call({
+    type: 'request',
+    item: listing.id,
+    from: plusDay(phDate(), 2),
+    to: plusDay(phDate(), 4),
+    size: listing.sizes[0],
+    price: listing.price,
+    rules: listing.rules,
+    agreed: true
+  })
+  const id = request.rentals[0].id
+  await owner.call({ type: 'approve', id })
+  const row = env.DB.prepare("SELECT content FROM shops WHERE id='main'").first()
+  const state = JSON.parse(row.content)
+  state.rentals.find((r) => r.id === id).approvedAt = Date.now() - 86400001
+  env.DB.prepare("UPDATE shops SET content=? WHERE id='main'").bind(JSON.stringify(state)).run()
+  assert.equal((await renter.call()).rentals.find((r) => r.id === id).status, 'Expired')
+  const person = (await admin.call()).people.find((entry) => entry.email === renter.email)
+  await admin.call({ type: 'suspend', id: person.id, suspend: true })
+  await renter.call({ type: 'login', email: renter.email, password }, 400)
+  assert.ok((await admin.call()).audit.some((entry) => entry.action === 'Account suspended'))
+  await admin.call({ type: 'suspend', id: person.id, suspend: false })
+})
 test('Mock PayMongo verifies amount, reference, currency and paid status', async (t) => {
   const env = { PAYMONGO_SECRET_KEY: 'sk_test_placeholder' },
     r = { name: 'Test', price: 700, from: '2030-01-01', to: '2030-01-04', id: 'order-id' }
   let amount = 20
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     if (options.method === 'POST') {
-      assert.equal(JSON.parse(options.body).data.attributes.line_items[0].amount, 210000)
+      assert.equal(JSON.parse(options.body).data.attributes.line_items[0].amount, rentalTotal(r) * 100)
       return Response.json({
         data: { id: 'cs_demo', attributes: { checkout_url: 'https://checkout.paymongo.com/demo' } }
       })
@@ -329,12 +481,14 @@ test('Mock PayMongo verifies amount, reference, currency and paid status', async
   assert.equal(await paymentResult(env, r), null)
   amount = 210000
   assert.equal(await paymentResult(env, r), 'receipt')
+  r.deposit = 250
+  await createSession(env, r, 'Bank transfer', origin)
 })
 
 test('Only admins can change banner timing, upload, link, reorder and restore pictures', async () => {
   const guest = client('Renter', '')
   const before = (await guest.call()).banner
-  assert.equal(before.seconds, 1)
+  assert.equal(before.seconds, 5)
   assert.equal(before.slides.length, 3)
   for (const s of before.slides) {
     assert.ok(s.day !== s.night)
