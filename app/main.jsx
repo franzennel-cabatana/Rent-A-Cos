@@ -1,3 +1,12 @@
+import {
+  CheckIn,
+  PickupMap,
+  Availability,
+  SyncPanel,
+  PrivatePhoto,
+  HistoryPanel,
+  Progress
+} from './market.jsx'
 import { CostumeGallery, OwnerPhotos } from './gallery.jsx'
 import { prepareImage } from './photos.js'
 import QRCode from 'qrcode'
@@ -97,6 +106,9 @@ const positions = ['Renter', 'Owner', 'Admin']
 const empty = {
   items: stock,
   holds: [],
+  reviews: [],
+  reports: [],
+  audit: [],
   notes: [],
   favorites: [],
   rentals: [],
@@ -197,7 +209,7 @@ function ErrorLine() {
 function Status({ r }) {
   return (
     <span className={'status s' + r.status.split(' ')[0]}>
-      {r.status === 'Approved' ? 'Awaiting payment' : r.status}
+      {r.completedAt ? 'Completed' : r.status === 'Approved' ? 'Awaiting payment' : r.status}
     </span>
   )
 }
@@ -479,6 +491,8 @@ function App() {
       body: body ? JSON.stringify(body) : undefined,
       cache: 'no-store'
     })
+    if (!res.headers.get('Content-Type')?.includes('application/json'))
+      throw Error('The account API is unavailable. Run the Node service with npm start.')
     const v = await res.json()
     if (!res.ok) {
       if (res.status === 401 && body) sync().catch(() => {})
@@ -553,6 +567,17 @@ function App() {
           first.current = false
           const p = new URLSearchParams(location.search),
             id = p.get('paid') || p.get('cancel')
+          if (p.has('state') && (p.has('code') || p.has('error'))) {
+            history.replaceState({}, '', '/')
+            if (!v.authenticated) return notify('Please log in again and reconnect your calendar.')
+            go('Calendar')
+            if (p.has('error')) return notify('Calendar connection cancelled.')
+            act(
+              { type: 'calendar-confirm', state: p.get('state'), code: p.get('code') },
+              'Google Calendar connected'
+            )
+            return
+          }
           if (id) {
             history.replaceState({}, '', '/')
             go('My Rentals')
@@ -622,6 +647,7 @@ function App() {
     modal,
     busy,
     loaded,
+    offline,
     error,
     issue,
     switchTo,
@@ -721,11 +747,19 @@ function Explore({ saved }) {
   void recentVersion
   const recentlyViewed = recentIds.map((id) => all.find((item) => item.id === id)).filter(Boolean)
   const featured = [...all]
-    .sort((a, b) => b.rating - a.rating || (b.created || 0) - (a.created || 0))
+    .filter((x) => x.status === 'Open to Rent')
+    .sort(
+      (a, b) =>
+        (b.demand || 0) - (a.demand || 0) || b.rating - a.rating || (b.created || 0) - (a.created || 0)
+    )
     .slice(0, 4)
-  const trending = [...categories].sort(
-    (a, b) => all.filter((x) => x.category === b).length - all.filter((x) => x.category === a).length
-  )
+  const fresh = [...all]
+    .filter((x) => x.created && x.status === 'Open to Rent')
+    .sort((a, b) => b.created - a.created)
+    .slice(0, 4)
+  const popularity = (k) =>
+    all.filter((x) => x.category === k).reduce((n, x) => n + 1 + (x.demand || 0), 0)
+  const trending = [...categories].sort((a, b) => popularity(b) - popularity(a))
   const items = all.filter(
     (x) =>
       (type === 'All' || x.category === type) &&
@@ -735,7 +769,13 @@ function Explore({ saved }) {
         filter.sizes.some((s) => x.sizes.some((k) => k.toLowerCase() === s.toLowerCase()))) &&
       x.price >= +filter.min &&
       (!filter.max || x.price <= +filter.max) &&
-      (saved || !dates.from || !shop.holds.some((h) => h.item === x.id && overlaps(dates, h)))
+      (saved ||
+        !dates.from ||
+        !shop.holds.some(
+          (h) =>
+            h.item === x.id &&
+            overlaps({ ...dates, to: plusDay(dates.to, x.cleaningBufferDays || 0) }, h)
+        ))
   )
   if (sort !== sortOptions[0])
     items.sort((a, b) =>
@@ -829,7 +869,7 @@ function Explore({ saved }) {
           </div>
           <div className="highlightHead">
             <h2>Featured costumes</h2>
-            <span className="muted">Loved by the community</span>
+            <span className="muted">Popular and new arrivals</span>
           </div>
           <div className="spotlightGrid">
             {featured.map((item) => (
@@ -851,6 +891,25 @@ function Explore({ saved }) {
               </button>
             ))}
           </div>
+          {fresh.some((item) => !featured.includes(item)) && (
+            <>
+              <div className="highlightHead">
+                <h2>New arrivals</h2>
+              </div>
+              <div className="spotlightGrid">
+                {fresh.map((x) => (
+                  <button className="spotlightCard" key={x.id} onClick={() => open(x)}>
+                    <img src={x.photo} alt="" />
+                    <span>
+                      <b>{x.name}</b>
+                      <small>{x.ownerName}</small>
+                    </span>
+                    {x.ownerVerified && <CheckCircle2 aria-label="Verified owner" />}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
           {!!recentlyViewed.length && (
             <>
               <div className="highlightHead">
@@ -1043,7 +1102,7 @@ function GoogleConfirm({ client, nonce, verify }) {
   return <div ref={outer}>{failed ? 'Could not load Google sign-in. Try again later.' : ''}</div>
 }
 function Login() {
-  const { shop, role, modal, show, issue, act, busy, loaded, switchTo, go } = useShop()
+  const { shop, role, modal, show, issue, act, busy, loaded, switchTo, go, offline } = useShop()
   const [step, set] = useState(modal.stage),
     [code, input] = useState(''),
     [qr, picture] = useState(''),
@@ -1208,7 +1267,11 @@ function Login() {
                       required
                       value={email}
                       onChange={(e) => address(e.target.value)}
-                      placeholder="you@example.com"
+                      placeholder={
+                        shop.demo && !shop.google && !shop.emailOTP
+                          ? 'name@lotus.test'
+                          : 'you@example.com'
+                      }
                     />
                   </label>
                 </>
@@ -1267,6 +1330,18 @@ function Login() {
                     ? 'store@lotus.test for the sample store, or another @lotus.test address.'
                     : 'an address ending in @lotus.test, such as mika@lotus.test.'}{' '}
                   Use fictional profile details.
+                  <button
+                    className="link newMailbox"
+                    type="button"
+                    onClick={() => {
+                      issue('')
+                      address(
+                        role.toLowerCase() + '-' + crypto.randomUUID().slice(0, 8) + '@lotus.test'
+                      )
+                    }}
+                  >
+                    Generate a test address
+                  </button>
                 </small>
               )}
             </>
@@ -1357,6 +1432,11 @@ function Login() {
             </>
           )}
           <ErrorLine />
+          {!loaded && offline && (
+            <div role="alert" className="error">
+              The account API is offline. Check the Node service and reload this page.
+            </div>
+          )}
           {(step !== 'email' || otp) && (
             <button className="primary" disabled={busy || !loaded}>
               {busy
@@ -1383,7 +1463,7 @@ function Login() {
               {step === 'login' ? 'New to Rent-A-Cos? Sign up' : 'Already registered? Log in'}
             </button>
           )}
-          {step === 'login' && (
+          {step === 'login' && !admin && (
             <button type="button" className="link" onClick={() => change('forgot')}>
               Forgot password?
             </button>
@@ -1597,7 +1677,13 @@ function Item() {
   const rules = useRef(x.rules)
   const unavailable = x.status !== 'Open to Rent',
     days = duration(from, to),
-    conflict = shop.holds.some((h) => h.item === x.id && overlaps({ from, to }, h))
+    conflict = shop.holds.some(
+      (h) =>
+        h.item === x.id &&
+        from &&
+        to &&
+        overlaps({ from, to: plusDay(to, x.cleaningBufferDays || 0) }, h)
+    )
   useEffect(() => {
     try {
       const recent = JSON.parse(localStorage.getItem('rent-a-cos-recent') || '[]')
@@ -1625,6 +1711,9 @@ function Item() {
         item: x.id,
         id: r?.id,
         price: x.price,
+        deposit: x.deposit || 0,
+        lateFeePerDay: x.lateFeePerDay || 0,
+        cleaningBufferDays: x.cleaningBufferDays || 0,
         from,
         to,
         size,
@@ -1691,16 +1780,7 @@ function Item() {
                 <MapPin />
                 {x.location}
               </span>
-              <a
-                className="link"
-                href={
-                  'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(x.location)
-                }
-                target="_blank"
-                rel="noreferrer"
-              >
-                <MapPin /> Directions to pickup
-              </a>
+              <PickupMap location={x.location} apiKey={shop.mapsKey} />
               <Availability item={x} holds={shop.holds} />
               {!!x.deposit && <p>Refundable security deposit: {php(x.deposit)}</p>}
               {!!x.lateFeePerDay && <p>Late return fee: {php(x.lateFeePerDay)} per day</p>}
@@ -1710,7 +1790,11 @@ function Item() {
               {role !== 'Admin' && (
                 <button
                   className="link"
-                  onClick={() => show({ type: 'report', kind: 'costume', target: x.id })}
+                  onClick={() =>
+                    shop.authenticated
+                      ? show({ type: 'report', kind: 'costume', target: x.id })
+                      : login('welcome')
+                  }
                 >
                   <Flag /> Report this costume
                 </button>
@@ -1735,6 +1819,10 @@ function Item() {
               <div>
                 <h3>Rental rules</h3>
                 <p className="rules">{rules.current}</p>
+                <small>
+                  Deposit {php(x.deposit || 0)} · Late fee {php(x.lateFeePerDay || 0)} per day or part
+                  of a day after 5 PM Manila time
+                </small>
               </div>
               <label className="check">
                 <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} />
@@ -1812,33 +1900,6 @@ function Item() {
         </div>
       </div>
     </Modal>
-  )
-}
-function Availability({ item, holds }) {
-  const days = Array.from({ length: 28 }, (_, i) => plusDay(phDate(), i))
-  const reservations = holds.filter((hold) => hold.item === item.id && hold.to >= phDate())
-  return (
-    <div className="availability">
-      <b>Availability · next 4 weeks</b>
-      <div className="availabilityGrid" aria-label="Availability calendar">
-        {days.map((date) => {
-          const reserved = reservations.some((hold) => date >= hold.from && date <= hold.to)
-          return (
-            <span
-              className={reserved ? 'reservedDay' : ''}
-              key={date}
-              title={reserved ? 'Reserved' : 'Available'}
-            >
-              {day(date)}
-              <small>{reserved ? 'Reserved' : 'Available'}</small>
-            </span>
-          )
-        })}
-      </div>
-      {!!item.cleaningBufferDays && (
-        <small>Reserved dates include the {item.cleaningBufferDays}-day cleaning buffer.</small>
-      )}
-    </div>
   )
 }
 function DateFields({ from, to, start, end }) {
@@ -2016,7 +2077,10 @@ function Inventory() {
     earnings = shop.rentals.filter(paid).reduce((sum, rental) => sum + cost(rental), 0),
     pendingRequests = shop.rentals.filter((rental) => rental.status === 'Pending').length,
     overdue = shop.rentals.filter(
-      (rental) => rental.status === 'Picked up' && rental.to < phDate() && rental.owner === p.id
+      (rental) =>
+        rental.status === 'Picked up' &&
+        Date.now() > Date.parse(rental.to + 'T17:00:00+08:00') &&
+        rental.owner === p.id
     ).length
   return (
     <section className="wrap standard">
@@ -2029,24 +2093,6 @@ function Inventory() {
               Edit profile
             </button>
           )}
-          {owner && (
-            <div className="stats ownerStats">
-              <div className="panel">
-                <p>Total earnings</p>
-                <h2>{php(earnings)}</h2>
-              </div>
-              <div className="panel">
-                <p>Pending requests</p>
-                <h2>{pendingRequests}</h2>
-              </div>
-              <div className="panel">
-                <p>Overdue returns</p>
-                <h2>{overdue}</h2>
-              </div>
-            </div>
-          )}
-          {owner && <RevenueChart rentals={shop.rentals} title="Monthly earnings" />}
-          {owner && <PopularCostumes rentals={shop.rentals} items={items} />}
           <button
             className="primary"
             onClick={() =>
@@ -2072,6 +2118,24 @@ function Inventory() {
           )}
         </div>
       )}
+      {owner && (
+        <div className="stats ownerStats">
+          <div className="panel">
+            <p>Total earnings</p>
+            <h2>{php(earnings)}</h2>
+          </div>
+          <div className="panel">
+            <p>Pending requests</p>
+            <h2>{pendingRequests}</h2>
+          </div>
+          <div className="panel">
+            <p>Overdue returns</p>
+            <h2>{overdue}</h2>
+          </div>
+        </div>
+      )}
+      {owner && <RevenueChart rentals={shop.rentals} title="Monthly earnings" />}
+      {owner && <PopularCostumes rentals={shop.rentals} items={items} />}
       <div className="rows">
         {items.map((x) => (
           <div className="row" key={x.id}>
@@ -2342,7 +2406,9 @@ function Members() {
                   {p.role} · {p.email}
                 </p>
               </div>
-              <span className="status">{p.verification}</span>
+              <span className="status">
+                {p.banned ? 'Banned' : p.suspended ? 'Suspended' : p.verification}
+              </span>
               <button className="outline" onClick={() => show({ type: 'review', person: p })}>
                 {p.verification === 'Pending' ? 'Review' : 'Details'}
               </button>
@@ -2370,14 +2436,36 @@ function AdminReports() {
               <h3>{report.kind[0].toUpperCase() + report.kind.slice(1)} report</h3>
               <p>{report.reason}</p>
               <small>
+                About{' '}
+                {report.kind === 'member'
+                  ? shop.people.find((x) => x.id === report.target)?.name || report.target
+                  : report.kind === 'costume'
+                    ? shop.items.find((i) => i.id === report.item)?.name || report.item
+                    : shop.rentals.find((r) => r.id === report.rental)?.name || report.rental}
+              </small>
+              {report.kind === 'member' && shop.people.some((x) => x.id === report.target) && (
+                <button
+                  className="link"
+                  onClick={() =>
+                    show({ type: 'review', person: shop.people.find((x) => x.id === report.target) })
+                  }
+                >
+                  Review account
+                </button>
+              )}
+              {report.rental && (
+                <button className="link" onClick={() => show({ type: 'summary', id: report.rental })}>
+                  View rental and condition photos
+                </button>
+              )}
+              {report.resolution && <p>{report.resolution}</p>}
+              <small>
                 From {report.reporterName} · {new Date(report.created).toLocaleString()}
               </small>
               {report.photos?.length > 0 && (
                 <div className="reportPhotos">
                   {report.photos.map((photo) => (
-                    <a href={photo} target="_blank" rel="noreferrer" key={photo}>
-                      View evidence photo
-                    </a>
+                    <PrivatePhoto src={photo} role="Admin" label="View evidence" key={photo} />
                   ))}
                 </div>
               )}
@@ -2422,6 +2510,7 @@ function Review() {
     } = useShop(),
     [one, a] = useState(false),
     [two, b] = useState(false),
+    [confirmBan, askBan] = useState(false),
     [reason, set] = useState('')
   function send(approve) {
     act(
@@ -2483,20 +2572,41 @@ function Review() {
             <p>
               {p.verification} {p.reason}
             </p>
-            <button
-              className="outline"
-              onClick={() =>
-                act(
-                  { type: 'suspend', id: p.id, suspend: !p.suspended },
-                  p.suspended ? 'Account reinstated' : 'Account suspended',
-                  () => show(null)
-                )
-              }
-            >
-              {p.suspended ? 'Reinstate account' : 'Suspend account'}
-            </button>
           </>
         )}
+        <button
+          className="outline"
+          disabled={busy}
+          onClick={() =>
+            act(
+              { type: 'suspend', id: p.id, suspend: !p.suspended && !p.banned },
+              p.suspended || p.banned ? 'Account reinstated' : 'Account suspended',
+              () => show(null)
+            )
+          }
+        >
+          {p.suspended || p.banned ? 'Reinstate account' : 'Suspend account'}
+        </button>
+        {!p.banned &&
+          (confirmBan ? (
+            <div className="stack">
+              <p>Ban this account and revoke its session until an administrator reinstates it?</p>
+              <div className="pair">
+                <button onClick={() => askBan(false)}>Cancel</button>
+                <button
+                  disabled={busy}
+                  className="outline"
+                  onClick={() => act({ type: 'ban', id: p.id }, 'Account banned', () => show(null))}
+                >
+                  Confirm ban
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button className="link" onClick={() => askBan(true)}>
+              Ban account
+            </button>
+          ))}
         <ErrorLine />
       </div>
     </Modal>
@@ -2517,6 +2627,24 @@ function Overview() {
   return (
     <section className="wrap standard">
       <h2>Administration</h2>
+      <div className="adminLinks flex">
+        <button className="chip" onClick={() => go('Members')}>
+          {shop.people.length} registered users
+        </button>
+        <button className="chip" onClick={() => go('Reports')}>
+          {
+            new Set(
+              shop.reports
+                .filter((x) => x.kind === 'member' && x.status === 'Open')
+                .map((x) => x.target)
+            ).size
+          }{' '}
+          reported accounts
+        </button>
+        <button className="chip" onClick={() => go('Rentals')}>
+          Monitor transactions
+        </button>
+      </div>
       <div className="stats">
         {stats.map(([target, label, n]) => (
           <button className="panel" key={target} onClick={() => go(target)}>
@@ -2536,7 +2664,13 @@ function Overview() {
         </div>
         <div className="panel">
           <p>Overdue returns</p>
-          <h2>{shop.rentals.filter((r) => r.status === 'Picked up' && r.to < phDate()).length}</h2>
+          <h2>
+            {
+              shop.rentals.filter(
+                (r) => r.status === 'Picked up' && Date.now() > Date.parse(r.to + 'T17:00:00+08:00')
+              ).length
+            }
+          </h2>
         </div>
       </div>
       <RevenueChart rentals={shop.rentals} title="Monthly revenue" />
@@ -2564,9 +2698,12 @@ function Overview() {
                   ? 'Test mailbox only'
                   : 'No provider configured'
           ],
-          ['Google Maps', 'Pickup directions links; no API key'],
-          ['Google Calendar', 'Prefilled event links and iCalendar download; no background sync'],
-          ['Photo storage', 'SQLite uploads; Cloudinary is not configured']
+          ['Google Maps', shop.mapsKey ? 'Interactive maps and directions' : 'Directions links'],
+          [
+            'Google Calendar',
+            shop.canSync ? 'Automatic sync available' : 'Google links and iCalendar export'
+          ],
+          ['Photo storage', shop.cloudPhotos ? 'Cloudinary listing photos' : 'Local database']
         ].map(([name, status]) => (
           <div className="row" key={name}>
             <b className="grow">{name}</b>
@@ -2654,6 +2791,7 @@ function Orders() {
   return (
     <section className="wrap standard">
       <h2>{page}</h2>
+      <HistoryPanel shop={shop} role={role} show={show} go={go} />
       <div className="categories">
         {['All', 'Pending', 'Active', 'Closed'].map((x) => (
           <button key={x} className={'chip ' + (x === filter ? 'on' : '')} onClick={() => set(x)}>
@@ -2705,8 +2843,6 @@ function Summary() {
       </Modal>
     )
   const x = shop.items.find((x) => x.id === r.item)
-  const stages = ['Pending', 'Approved', 'Paid', 'Picked up', 'Returned']
-  const stageIndex = stages.indexOf(r.status)
   function run(type, message) {
     act({ type, id: r.id }, message)
   }
@@ -2722,30 +2858,8 @@ function Summary() {
             </p>
             <Status r={r} />
           </div>
-          <div className="rentalTracker" aria-label="Rental progress">
-            {stages.map((stage, index) => {
-              const entry = r.history?.find((event) => event.status === stage)
-              return (
-                <div
-                  className={index <= stageIndex ? 'trackerStep complete' : 'trackerStep'}
-                  key={stage}
-                >
-                  <span>{index < stageIndex ? <Check /> : index + 1}</span>
-                  <b>
-                    {stage === 'Pending'
-                      ? 'Request submitted'
-                      : stage === 'Approved'
-                        ? 'Owner approved'
-                        : stage === 'Paid'
-                          ? 'Payment confirmed'
-                          : stage}
-                  </b>
-                  {entry && <small>{new Date(entry.at).toLocaleString()}</small>}
-                </div>
-              )
-            })}
-          </div>
         </div>
+        <Progress r={r} role={role} />
         <div className="box stack">
           <div className="pair">
             <b>{owner ? 'Hand off' : 'Pickup'}</b>
@@ -2760,6 +2874,7 @@ function Summary() {
             {r.location} · Manila time
           </small>
         </div>
+        <PickupMap location={r.location} apiKey={shop.mapsKey} />
         {r.note && <p>“{r.note}”</p>}
         <details>
           <summary>Accepted rental rules</summary>
@@ -2771,8 +2886,9 @@ function Summary() {
           </span>
           <b>{php(cost(r))}</b>
         </div>
-        {!!r.deposit && (
+        {(!!r.deposit || !!r.lateFeePerDay) && (
           <div className="box stack depositSummary">
+            <small>Late fee {php(r.lateFeePerDay || 0)} per day or part of a day after 5 PM</small>
             <div className="pair">
               <b>Refundable security deposit</b>
               <span>{php(r.deposit)}</span>
@@ -2795,8 +2911,8 @@ function Summary() {
                 </div>
                 {!!r.additionalLateFee && <p>Additional late fee due: {php(r.additionalLateFee)}</p>}
                 <small>
-                  Refund is recorded here; arrange the actual refund through the payment provider or
-                  directly with the renter.
+                  The owner arranges any refund through the payment provider or directly with the
+                  renter.
                 </small>
               </>
             )}
@@ -2807,6 +2923,7 @@ function Summary() {
             {r.mode} payment · {r.method} · {r.reference}
           </small>
         )}
+        <CheckIn role={role} r={r} shop={shop} busy={busy} act={act} />
         {r.messages?.length > 0 && (
           <div className="conversation">
             <h3>
@@ -2888,7 +3005,7 @@ function Summary() {
             {r.hasCheckout ? 'Resume checkout' : 'Pay ' + php(rentalTotal(r))}
           </button>
         )}
-        {r.status === 'Returned' &&
+        {r.completedAt &&
           role !== 'Admin' &&
           !shop.reviews.some(
             (review) => review.rental === r.id && review.author === shop.profile?.id
@@ -2963,7 +3080,7 @@ function ReviewRental() {
           )
         }}
       >
-        <p>Reviews are available after the costume has been returned.</p>
+        <p>Share your experience with this completed rental.</p>
         <div className="ratingPicker" role="group" aria-label="Rating">
           {[1, 2, 3, 4, 5].map((value) => (
             <button
@@ -3180,7 +3297,7 @@ function DownloadEvents({ events }) {
   )
 }
 function Calendar() {
-  const { shop, role, month, setMonth, show } = useShop()
+  const { shop, role, month, setMonth, show, act, busy, error } = useShop()
   const [chosen, pick] = useState('')
   const days = duration(month + '-01', months(month, 1) + '-01')
   const offset = new Date(month + '-01T00:00Z').getUTCDay()
@@ -3196,6 +3313,7 @@ function Calendar() {
         <h2>Calendar</h2>
         <span className="muted">Manila time</span>
       </div>
+      <SyncPanel shop={shop} act={act} busy={busy} error={error} />
       <div className="calendar">
         <div className="panel">
           <div className="pair">

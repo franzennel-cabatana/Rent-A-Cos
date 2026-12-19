@@ -1,3 +1,13 @@
+import {
+  canSync,
+  canMail,
+  hasCloud,
+  beginCalendar,
+  finishCalendar,
+  publishCostumePhoto,
+  dispatch,
+  queueReminder
+} from './providers.js'
 import { authenticate } from './auth.js'
 import {
   stock,
@@ -15,7 +25,7 @@ import {
   ratesURL,
   currencies
 } from '../app/shared.js'
-import { mode, createSession, paymentResult } from './payment.js'
+import { mode, createSession, paymentResult, expireSession } from './payment.js'
 
 const json = (body, status = 200) =>
   Response.json(body, { status, headers: { 'Cache-Control': 'private, no-store' } })
@@ -77,6 +87,16 @@ function project(s, role, env, auth) {
   const base = {
     banner: s.banner || defaultBanner,
     demo: auth.demo,
+    mapsKey: env.GOOGLE_MAPS_BROWSER_KEY || '',
+    cloudPhotos: hasCloud(env),
+    canSync: canSync(env),
+    calendarState: u
+      ? {
+          connected: !!auth.member.calendar,
+          last: auth.member.calendar?.lastSync,
+          retry: !!auth.member.calendar?.retry
+        }
+      : null,
     google: auth.google,
     challenge: auth.challenge,
     nonce: auth.nonce,
@@ -109,12 +129,20 @@ function project(s, role, env, auth) {
   if (!u && !admin && role === 'Admin') return base
   const visible = (i) =>
     photoCountOK(i.photos) &&
+    !s.people.some((x) => x.id === i.owner && (x.suspended || x.banned)) &&
     ((i.owner === 'studio' && auth.demo) ||
       s.people.some((p) => p.id === i.owner && p.verification === 'Verified'))
   const items = s.items.filter((i) => admin || visible(i) || (role === 'Owner' && i.owner === u?.id))
   const rentals = s.rentals
     .filter((r) => admin || (u && r[role.toLowerCase()] === u.id))
-    .map(({ checkout, ...r }) => ({ ...r, hasCheckout: !!checkout }))
+    .map(({ checkout, messages, ...r }) => ({
+      ...r,
+      messages: admin ? undefined : messages,
+      hasCheckout: !!checkout,
+      disputed: (s.reports || []).some(
+        (x) => x.kind === 'rental' && x.rental === r.id && x.status === 'Open'
+      )
+    }))
   const notes = s.notes.filter((n) => n.to === (admin ? 'admin' : u?.id) && n.role === role)
   const { uid, ...profile } = u || {}
   if (auth.member?.loginHistory) profile.loginHistory = auth.member.loginHistory.slice(0, 10)
@@ -123,6 +151,7 @@ function project(s, role, env, auth) {
     items: items.map((i) => ({
       ...i,
       ownerName: publicOwner(s.people.find((p) => p.id === i.owner)).name,
+      demand: s.rentals.filter((r) => r.item === i.id && r.paidAt).length,
       ownerVerified: publicOwner(s.people.find((p) => p.id === i.owner)).verified,
       rating: averageRating(s.reviews, i.id),
       reviewCount: (s.reviews || []).filter(
@@ -144,6 +173,7 @@ function project(s, role, env, auth) {
             )
             .map((r) => ({
               item: r.item,
+              end: r.to,
               from: r.from,
               to: plusDay(r.to, r.cleaningBufferDays || 0)
             }))
@@ -152,8 +182,27 @@ function project(s, role, env, auth) {
     counts: { [role]: notes.filter((n) => !n.read).length },
     favorites: s.favorites.filter((f) => f.user === u?.id).map((f) => f.item),
     people: admin ? s.people.filter((p) => p.uid).map(({ uid, ...p }) => p) : [],
-    reviews: (s.reviews || []).filter((review) => items.some((item) => item.id === review.item)),
-    reports: admin ? s.reports || [] : [],
+    reviews: (s.reviews || [])
+      .filter(
+        (review) =>
+          admin ||
+          rentals.some((r) => r.id === review.rental) ||
+          (review.role === 'Renter' && items.some((item) => item.id === review.item))
+      )
+      .map((review) =>
+        admin || rentals.some((r) => r.id === review.rental)
+          ? review
+          : {
+              id: review.id,
+              item: review.item,
+              authorName: review.authorName.split(' ')[0],
+              role: review.role,
+              rating: review.rating,
+              body: review.body,
+              at: review.at
+            }
+      ),
+    reports: admin ? s.reports || [] : u ? (s.reports || []).filter((x) => x.reporter === u.id) : [],
     audit: admin ? (s.audit || []).slice(0, 100) : [],
     name: admin ? 'Administrator' : u?.name || role
   }
@@ -253,7 +302,20 @@ async function change(s, u, role, a, env, origin, pending) {
   const item = s.items.find((i) => i.id === a.item)
   const r = s.rentals.find((i) => i.id === a.id)
   const manage = admin || (owner && item?.owner === u.id)
-  if (!admin && !['read', 'favorite', 'profile', 'submit', 'report'].includes(a.type))
+  if (
+    !admin &&
+    ![
+      'read',
+      'favorite',
+      'profile',
+      'submit',
+      'report',
+      'mail-reminders',
+      'calendar-connect',
+      'calendar-confirm',
+      'calendar-disconnect'
+    ].includes(a.type)
+  )
     check(u.verification === 'Verified', 'Verify your profile before continuing.')
 
   switch (a.type) {
@@ -362,22 +424,120 @@ async function change(s, u, role, a, env, origin, pending) {
       audit(s, 'Profile ' + p.verification.toLowerCase(), u, p.id)
       break
     }
+    case 'calendar-connect':
+    case 'calendar-confirm':
+    case 'calendar-disconnect':
+    case 'mail-reminders': {
+      check(!admin)
+      const m = s.members.find((x) => x.id === u.id && x.role === role)
+      check(m)
+      if (a.type === 'mail-reminders') {
+        u.mailOff = !a.enabled
+        break
+      }
+      if (a.type === 'calendar-disconnect') {
+        delete m.calendar
+        delete m.calendarConsent
+        break
+      }
+      valid(canSync(env), 'Google Calendar is not configured.')
+      if (a.type === 'calendar-connect') return { redirect: beginCalendar(m, env, origin) }
+      const request = m.calendarConsent
+      valid(
+        request && a.state === request.state && request.origin === origin && Date.now() < request.until,
+        'Calendar connection expired. Please connect again.'
+      )
+      const code = text(a.code, 3000)
+      try {
+        await finishCalendar(m, env, code, origin)
+      } catch {
+        throw new Problem('Google Calendar could not be connected. Check access and try again.')
+      }
+      break
+    }
+    case 'conditionPhoto': {
+      check(!admin && r && r[role.toLowerCase()] === u.id)
+      const before = a.when === 'before'
+      valid(
+        before
+          ? ['Paid', 'Picked up'].includes(r.status)
+          : a.when === 'after' && ['Picked up', 'Returned'].includes(r.status) && !r.completedAt,
+        'Photo does not match the rental stage.'
+      )
+      r.evidence ||= []
+      valid(
+        !r.evidence.some((photo) => photo.when === a.when && photo.author === u.id),
+        'You already added this photo.'
+      )
+      const src = stagePhoto(a.image, pending)
+      r.evidence.push({ when: a.when, author: u.id, role, src, at: Date.now() })
+      notify(
+        s,
+        owner ? r.renter : r.owner,
+        owner ? 'Renter' : 'Owner',
+        'New condition photo for ' + r.name + '.',
+        r.id
+      )
+      break
+    }
+    case 'complete': {
+      check(owner && r && r.owner === u.id)
+      valid(
+        r.status === 'Returned' && !r.completedAt,
+        'Confirm the return before completing the rental.'
+      )
+      valid(
+        !(s.reports || []).some((x) => x.kind === 'rental' && x.rental === r.id && x.status === 'Open'),
+        'An administrator must resolve the dispute first.'
+      )
+      valid(a.confirmed === true, 'Confirm that the balance is settled.')
+      r.completedAt = Date.now()
+      r.history ||= []
+      r.history.push({ status: 'Completed', at: r.completedAt })
+      notify(
+        s,
+        r.renter,
+        'Renter',
+        'The owner marked ' + r.name + ' complete. Review the rental and any refund.',
+        r.id
+      )
+      break
+    }
+    case 'ban':
     case 'suspend': {
       check(admin)
       const person = s.people.find((p) => p.id === a.id && p.uid)
       valid(person, 'Select a member account.')
       const member = s.members.find((m) => m.uid === person.uid && m.role === person.role)
       valid(member, 'The member account could not be found.')
-      member.suspended = a.suspend === true
-      person.suspended = member.suspended
-      audit(s, member.suspended ? 'Account suspended' : 'Account reinstated', u, person.id)
+      member.banned = person.banned = a.type === 'ban'
+      member.suspended = person.suspended = !member.banned && a.suspend === true
+      if (member.banned || member.suspended) {
+        delete member.token
+        delete member.challenge
+        delete member.resetChallenge
+        delete member.calendar
+        delete member.calendarConsent
+      }
+      audit(
+        s,
+        member.banned
+          ? 'Account banned'
+          : member.suspended
+            ? 'Account suspended'
+            : 'Account reinstated',
+        u,
+        person.id
+      )
       notify(
         s,
         person.id,
         person.role,
-        member.suspended
-          ? 'Your account has been suspended. Contact the administrator.'
-          : 'Your account has been reinstated.'
+        member.banned
+          ? 'Your account has been banned. Contact the administrator.'
+          : member.suspended
+            ? 'Your account has been suspended. Contact the administrator.'
+            : 'Your account has been reinstated.'
       )
       break
     }
@@ -403,8 +563,8 @@ async function change(s, u, role, a, env, origin, pending) {
     }
     case 'reviewRental': {
       valid(
-        r && r.status === 'Returned' && role !== 'Admin' && (r.renter === u.id || r.owner === u.id),
-        'Reviews are available to rental participants after a return.'
+        r && r.completedAt && role !== 'Admin' && (r.renter === u.id || r.owner === u.id),
+        'Reviews are available once both sides have settled the rental.'
       )
       s.reviews ||= []
       valid(
@@ -449,8 +609,8 @@ async function change(s, u, role, a, env, origin, pending) {
       s.reports.unshift({
         id: id(),
         kind,
-        target,
-        rental: kind === 'rental' ? r.id : a.id || '',
+        target: kind === 'rental' ? r.id : kind === 'costume' ? item.id : target,
+        rental: kind === 'rental' ? r.id : '',
         item: kind === 'costume' ? item.id : r?.item || '',
         reporter: u.id,
         reporterName: u.name,
@@ -478,8 +638,10 @@ async function change(s, u, role, a, env, origin, pending) {
       )
       if (adjustment) {
         valid(
-          rental?.status === 'Returned' && adjustment <= (rental.deposit || 0),
-          'A deposit adjustment requires a returned rental and cannot exceed its deposit.'
+          rental?.status === 'Returned' &&
+            !rental.completedAt &&
+            adjustment <= Math.max(0, (rental.deposit || 0) - (rental.lateFee || 0)),
+          'Deductions require an unsettled return and cannot exceed the deposit left after late fees.'
         )
         rental.damageDeduction = adjustment
         rental.depositRefund = Math.max(0, (rental.deposit || 0) - (rental.lateFee || 0) - adjustment)
@@ -489,7 +651,7 @@ async function change(s, u, role, a, env, origin, pending) {
         s,
         report.reporter,
         s.people.find((p) => p.id === report.reporter)?.role || 'Renter',
-        'An administrator reviewed your report.'
+        'Report resolution · ' + report.resolution
       )
       break
     }
@@ -582,6 +744,8 @@ async function change(s, u, role, a, env, origin, pending) {
         item?.status === 'Open to Rent' &&
           photoCountOK(item.photos) &&
           seller?.verification === 'Verified' &&
+          !seller.suspended &&
+          !seller.banned &&
           seller.email !== u.email,
         'Only available costumes from verified owners can be requested.'
       )
@@ -592,6 +756,12 @@ async function change(s, u, role, a, env, origin, pending) {
       if (a.id) check(r && r.item === item.id && r.renter === u.id && r.status === 'Pending')
       valid(item.sizes.includes(a.size), 'Select a listed size.')
       valid(a.price === item.price, 'The price changed. Please reopen this listing.')
+      valid(
+        ['deposit', 'lateFeePerDay', 'cleaningBufferDays'].every(
+          (key) => (a[key] ?? 0) === (item[key] || 0)
+        ),
+        'The rental terms changed. Please check the deposit and fees again.'
+      )
       const next = {
         id: r?.id || id(),
         item: item.id,
@@ -720,7 +890,11 @@ async function change(s, u, role, a, env, origin, pending) {
         availability(s, r)
         valid(methods.includes(a.method), 'Select a payment method.')
         if (mode(env) !== 'Demo') {
-          if (!r.checkout) r.checkout = await createSession(env, r, a.method, origin)
+          if (!r.checkout)
+            r.checkout = {
+              ...(await createSession(env, r, a.method, origin)),
+              checkAt: Date.now() + 60000
+            }
           return { redirect: r.checkout.url }
         }
         valid(!r.checkout && a.demo === true, 'Confirm the demo payment to proceed.')
@@ -738,16 +912,7 @@ async function change(s, u, role, a, env, origin, pending) {
         r.reference = result
         delete r.checkout
       }
-      r.status = 'Paid'
-      r.paidAt = Date.now()
-      r.history ||= [{ status: 'Pending', at: r.created }]
-      r.history.push({ status: 'Paid', at: r.paidAt })
-      r.mode = mode(env)
-      for (const [to, k] of [
-        [r.owner, 'Owner'],
-        [r.renter, 'Renter']
-      ])
-        notify(s, to, k, 'Payment confirmed for ' + r.name + '. Both dates are on your calendar.', r.id)
+      confirmPayment(s, r, env)
       break
     }
     case 'handoff':
@@ -762,7 +927,10 @@ async function change(s, u, role, a, env, origin, pending) {
       if (give) r.pickedUpAt = changedAt
       else {
         r.returnedAt = changedAt
-        const lateDays = Math.max(0, duration(r.to, phDate(changedAt)))
+        const lateDays = Math.max(
+          0,
+          Math.ceil((changedAt - Date.parse(r.to + 'T17:00:00+08:00')) / 86400000)
+        )
         r.lateDays = lateDays
         r.lateFee = lateDays * (r.lateFeePerDay || 0)
         r.depositRefund = Math.max(0, (r.deposit || 0) - r.lateFee)
@@ -778,11 +946,57 @@ async function change(s, u, role, a, env, origin, pending) {
   }
   return {}
 }
-function maintain(s, now = Date.now()) {
+function confirmPayment(s, r, env) {
+  r.status = 'Paid'
+  r.paidAt = Date.now()
+  r.history ||= [{ status: 'Pending', at: r.created }]
+  r.history.push({ status: 'Paid', at: r.paidAt })
+  r.mode = mode(env)
+  for (const [to, k] of [
+    [r.owner, 'Owner'],
+    [r.renter, 'Renter']
+  ])
+    notify(s, to, k, 'Payment confirmed for ' + r.name + '. Both dates are on your calendar.', r.id)
+}
+// Reconcile a hosted checkout before releasing the date. A timeout never means it is unpaid.
+async function reconcile(s, env) {
+  if (mode(env) === 'Demo') return false
+  const now = Date.now()
+  const list = s.rentals
+    .filter(
+      (r) => r.checkout && r.status === 'Approved' && (!r.checkout.checkAt || r.checkout.checkAt <= now)
+    )
+    .sort((a, b) => (a.checkout.checkAt || 0) - (b.checkout.checkAt || 0))
+    .slice(0, 3)
+  for (const r of list) {
+    r.checkout.checkAt = now + 60000
+    try {
+      let result = await paymentResult(env, r)
+      if (!result && r.approvedAt && now - r.approvedAt >= 86400000) {
+        await expireSession(env, r)
+        result = await paymentResult(env, r)
+      }
+      if (result === 'expired') {
+        delete r.checkout
+        continue
+      }
+      if (result) {
+        r.reference = result
+        r.method = r.checkout.method
+        delete r.checkout
+        confirmPayment(s, r, env)
+      }
+    } catch {
+      r.checkout.checkAt = now + 120000
+    }
+  }
+  return !!list.length
+}
+function maintain(s, env, now = Date.now()) {
   let changed = false
   for (const r of s.rentals) {
     r.reminders ||= []
-    if (r.status === 'Approved' && r.approvedAt && now - r.approvedAt >= 86400000) {
+    if (r.status === 'Approved' && !r.checkout && r.approvedAt && now - r.approvedAt >= 86400000) {
       r.status = 'Expired'
       r.history ||= [{ status: 'Pending', at: r.created }]
       r.history.push({ status: 'Expired', at: now })
@@ -798,9 +1012,30 @@ function maintain(s, now = Date.now()) {
       ['return', r.to, 'return']
     ]) {
       const days = duration(today, date)
-      if (days >= 0 && days <= 1 && !r.reminders.includes(key)) {
+      if (
+        days >= 0 &&
+        days <= 1 &&
+        !(key === 'pickup' && r.status === 'Picked up') &&
+        !r.reminders.includes(key)
+      ) {
         r.reminders.push(key)
         const text = label === 'pickup' ? 'Pickup' : 'Return'
+        for (const who of [r.renter, r.owner])
+          queueReminder(
+            s,
+            s.people.find((p) => p.id === who),
+            key,
+            text +
+              ' for ' +
+              r.name +
+              ' on ' +
+              date +
+              ' at ' +
+              (key === 'pickup' ? '10 AM' : '5 PM') +
+              ' Manila time.',
+            r.id,
+            env
+          )
         notify(s, r.renter, 'Renter', text + ' reminder for ' + r.name + ' on ' + date + '.', r.id)
         notify(s, r.owner, 'Owner', text + ' reminder for ' + r.name + ' on ' + date + '.', r.id)
         changed = true
@@ -811,15 +1046,31 @@ function maintain(s, now = Date.now()) {
 }
 export async function api(req, env) {
   try {
+    // Accept the original installation's environment names without changing any encrypted seeds.
+    env = {
+      ...env,
+      DB: env.DB,
+      RENT_A_COS_DEMO: env.RENT_A_COS_DEMO ?? env.LOTUS_DEMO,
+      RENT_A_COS_SENDER: env.RENT_A_COS_SENDER || env.LOTUS_SENDER,
+      RENT_A_COS_MFA_KEY: env.RENT_A_COS_MFA_KEY || env.LOTUS_MFA_KEY,
+      RENT_A_COS_ADMIN_SETUP_HASH: env.RENT_A_COS_ADMIN_SETUP_HASH || env.LOTUS_ADMIN_SETUP_HASH
+    }
+
     const url = new URL(req.url),
       path = url.pathname,
       post = req.method === 'POST'
     check(post || req.method === 'GET', 'Method not supported.', 405)
-    if (post)
+    if (post) {
       check(
-        req.headers.get('Origin') === url.origin &&
-          req.headers.get('Content-Type')?.startsWith('application/json')
+        req.headers.get('Origin') === url.origin,
+        'The website address does not match the server. Check PUBLIC_ORIGIN and restart the service.'
       )
+      check(
+        req.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase() === 'application/json',
+        'Please send a JSON request.',
+        415
+      )
+    }
     if (path === '/api/rates' && !post) {
       try {
         const res = await fetch(ratesURL, { signal: AbortSignal.timeout(6000) }),
@@ -838,10 +1089,31 @@ export async function api(req, env) {
     if (path.startsWith('/api/photos/') && !post) {
       const rec = await db.prepare('SELECT photo FROM photos WHERE id=?').bind(path.slice(12)).first()
       if (!rec) return new Response(null, { status: 404 })
+      const row = await db.prepare("SELECT content FROM shops WHERE id='main'").first()
+      if (!row) return new Response(null, { status: 404 })
+      const state = JSON.parse(row.content)
+      const isPublic =
+        state.items.some((x) => x.photo === path || x.photos?.includes(path)) ||
+        state.rentals.some((r) => r.photo === path) ||
+        state.banner?.slides.some((x) => x.day === path || x.night === path)
+      if (!isPublic) {
+        const viewer = await authenticate(state, url.searchParams.get('role'), req, {}, env)
+        check(viewer.authenticated)
+        const m = viewer.member
+        const admin = m.role === 'Admin'
+        check(
+          state.rentals.some(
+            (r) =>
+              (admin || r[m.role.toLowerCase()] === m.id) && r.evidence?.some((p) => p.src === path)
+          ) ||
+            (state.reports || []).some((x) => (admin || x.reporter === m.id) && x.photos.includes(path))
+        )
+      }
+
       return new Response(rec.photo, {
         headers: {
           'Content-Type': 'image/webp',
-          'Cache-Control': 'private, max-age=604800',
+          'Cache-Control': isPublic ? 'private, max-age=604800' : 'private, no-store',
           'X-Content-Type-Options': 'nosniff'
         }
       })
@@ -875,7 +1147,10 @@ export async function api(req, env) {
     const s = JSON.parse(row.content)
     const auth = await authenticate(s, role, req, a, env)
     // Upgrade bundled samples, and keep an owner's existing cover when editing older posts.
-    const maintained = maintain(s)
+    const reconciled = !post && (await reconcile(s, env))
+    const maintained = maintain(s, env) || reconciled
+    if (auth.authenticated && role === 'Admin' && a.type === 'unlock')
+      audit(s, 'Administrator signed in', { id: 'admin' }, 'Administration')
     for (const item of s.items) {
       if (!item.photos) {
         const sample = stock.find((x) => x.id === item.id && item.photo === x.photo)
@@ -909,7 +1184,8 @@ export async function api(req, env) {
         'reset-finish',
         'recovery-codes'
       ].includes(a.type)
-    if (auth.changed || mutation || maintained) {
+    const dispatched = !post && (await dispatch(s, env))
+    if (auth.changed || mutation || maintained || dispatched) {
       if (mutation) {
         check(!!u, 'Please unlock your profile with your authenticator.', 401)
         delete a.upload
@@ -925,6 +1201,23 @@ export async function api(req, env) {
         }
         delete a.images
         extra = await change(s, u, role, a, env, url.origin, pending)
+        if (role === 'Admin' && ['banner', 'save', 'toggle', 'delete', 'cancel'].includes(a.type))
+          audit(
+            s,
+            a.type === 'banner' ? 'Slideshow ' + a.op : 'Administrator ' + a.type,
+            u,
+            a.item || a.id || s.items[0]?.id || 'Site'
+          )
+        if (a.type === 'save' && hasCloud(env) && pending.length) {
+          const listing = a.item ? s.items.find((x) => x.id === a.item) : s.items[0]
+          const cloud = await Promise.all(pending.map((file) => publishCostumePhoto(file, env)))
+          for (const [i, file] of pending.entries()) {
+            const j = listing.photos.indexOf('/api/photos/' + file.key)
+            listing.photos[j] = cloud[i]
+          }
+          listing.photo = listing.photos[0]
+          pending.length = 0
+        }
       }
       let result
       const inserted = []

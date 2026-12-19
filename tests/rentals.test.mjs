@@ -228,6 +228,9 @@ test('Custom size labels and measurements stay with each listing and are checked
     type: 'request',
     item,
     size: '3XL',
+    deposit: 300,
+    lateFeePerDay: 75,
+    cleaningBufferDays: 1,
     from: plusDay(phDate(), 2),
     to: plusDay(phDate(), 5),
     price: values.price,
@@ -336,6 +339,7 @@ test('MFA recovery codes are one-time and a verified email can reset a password'
   t.mock.method(Date, 'now', () => now + 60000)
   const started = await renter.call({ type: 'reset-start', email: renter.email })
   assert.match(started.demoCode, /^[0-9]{6}$/)
+  await renter.call({ type: 'begin', email: renter.email, challenge: started.challenge }, 400)
   const reset = await renter.call({
     type: 'reset-finish',
     email: renter.email,
@@ -377,6 +381,7 @@ test('Rental messages, verified reviews and photo-backed reports stay participan
   const request = {
     type: 'request',
     item: listing.id,
+    deposit: 300,
     from: plusDay(phDate(), 5),
     to: plusDay(phDate(), 7),
     size: values.sizes[0],
@@ -394,21 +399,29 @@ test('Rental messages, verified reviews and photo-backed reports stay participan
   await owner.call({ type: 'message', id, message: 'All listed pieces are included.' })
   await owner.call({ type: 'approve', id })
   await renter.call({ type: 'pay', id, method: 'Card', demo: true })
+  const before = (await owner.call({ type: 'conditionPhoto', when: 'before', id, image: uploads[0] }))
+    .rentals[0].evidence[0].src
+  const readPrivate = async (actor) =>
+    api(
+      new Request(origin + before + '?role=' + (actor?.role || 'Renter'), {
+        headers: { 'X-Rent-A-Cos-Auth': actor?.token || '' }
+      }),
+      env
+    )
+  assert.equal((await readPrivate()).status, 403)
+  for (const actor of [owner, renter, admin]) assert.equal((await readPrivate(actor)).status, 200)
+  await owner.call({ type: 'conditionPhoto', when: 'before', id, image: uploads[1] }, 400)
   await owner.call({ type: 'handoff', id })
   await owner.call({ type: 'return', id })
+  await renter.call({ type: 'conditionPhoto', when: 'after', id, image: uploads[1] })
+  assert.equal((await owner.call()).rentals[0].evidence.length, 2)
   let rental = (await renter.call()).rentals.find((r) => r.id === id)
   assert.deepEqual(
     rental.history.map((entry) => entry.status),
     ['Pending', 'Approved', 'Paid', 'Picked up', 'Returned']
   )
   assert.equal(rental.depositRefund, 300)
-  await renter.call({ type: 'reviewRental', id, rating: 4, body: 'Clean and exactly as described.' })
-  await renter.call(
-    { type: 'reviewRental', id, rating: 4, body: 'A second review is not allowed.' },
-    400
-  )
-  await owner.call({ type: 'reviewRental', id, rating: 5, body: 'Returned in good condition.' })
-  assert.equal((await renter.call()).items.find((item) => item.id === listing.id).rating, 4)
+  await renter.call({ type: 'reviewRental', id, rating: 4, body: 'Too early' }, 400)
   await owner.call({
     type: 'report',
     kind: 'rental',
@@ -419,6 +432,7 @@ test('Rental messages, verified reviews and photo-backed reports stay participan
   })
   const report = (await admin.call()).reports[0]
   assert.equal(report.photos.length, 2)
+  await owner.call({ type: 'complete', id, confirmed: true }, 400)
   await admin.call({
     type: 'resolveReport',
     id: report.id,
@@ -429,6 +443,16 @@ test('Rental messages, verified reviews and photo-backed reports stay participan
   assert.equal(rental.damageDeduction, 100)
   assert.equal(rental.depositRefund, 200)
   assert.equal((await admin.call()).reports[0].status, 'Resolved')
+  await renter.call({ type: 'complete', id, confirmed: true }, 403)
+  await owner.call({ type: 'complete', id, confirmed: true })
+  assert.equal((await owner.call()).rentals[0].history.at(-1).status, 'Completed')
+  await renter.call({ type: 'reviewRental', id, rating: 4, body: 'Clean and exactly as described.' })
+  await renter.call(
+    { type: 'reviewRental', id, rating: 4, body: 'A second review is not allowed.' },
+    400
+  )
+  await owner.call({ type: 'reviewRental', id, rating: 5, body: 'Returned in good condition.' })
+  assert.equal((await renter.call()).items.find((item) => item.id === listing.id).rating, 4)
 })
 test('Approved reservations expire after one day and administrators can suspend accounts', async () => {
   const listing = (
@@ -458,6 +482,14 @@ test('Approved reservations expire after one day and administrators can suspend 
   await admin.call({ type: 'suspend', id: person.id, suspend: true })
   await renter.call({ type: 'login', email: renter.email, password }, 400)
   assert.ok((await admin.call()).audit.some((entry) => entry.action === 'Account suspended'))
+  await admin.call({ type: 'suspend', id: person.id, suspend: false })
+  assert.equal((await renter.call()).authenticated, false)
+  await owner.call({ type: 'ban', id: person.id }, 403)
+  await admin.call({ type: 'ban', id: person.id })
+  assert.match(
+    (await renter.call({ type: 'login', email: renter.email, password }, 400)).error,
+    /banned/
+  )
   await admin.call({ type: 'suspend', id: person.id, suspend: false })
 })
 test('Mock PayMongo verifies amount, reference, currency and paid status', async (t) => {
