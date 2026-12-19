@@ -3,7 +3,8 @@ import { createServer } from 'node:http'
 import { existsSync } from 'node:fs'
 if (!existsSync('dist/server/index.js')) await import('./build.mjs')
 const { default: app } = await import('../dist/server/index.js')
-const env = environment()
+const env = await environment()
+console.log(env.DB.close ? 'Storage ready: Supabase PostgreSQL' : 'Storage ready: local SQLite')
 const port = Number(env.PORT || 3000)
 const configured = env.PUBLIC_ORIGIN?.trim() || env.RENDER_EXTERNAL_URL?.trim()
 const publicOrigin = configured ? new URL(configured).origin : ''

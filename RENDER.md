@@ -17,6 +17,10 @@ npm start
 
 ## 2. Protect stored accounts first
 
+**Using Render Free?** Follow [the Supabase setup for Render Free](SUPABASE.md) before deploying this update. Skip the disk instructions below. The Supabase version requires database settings on Render Free. Keep the server file included in this version. For a local classroom test with disposable data only, you can use SQLite. On Render, temporary SQLite requires explicit `RENT_A_COS_STORAGE=sqlite` and no Supabase database variables.
+
+**Paid disk option**
+
 **Before saving settings or triggering a deployment**, back up any existing `.local` directory privately if it matters. A Render service with only ephemeral storage can lose accounts, photos, bookings and MFA data on restart, spin-down or redeployment. Changing an environment variable can trigger a redeployment. The administrator setup value cannot recover a lost database.
 
 1. On a Render Web Service that supports [persistent disks](https://render.com/docs/disks), add a disk at `/var/data`. Run one service instance. Free web services do not support persistent disks.
