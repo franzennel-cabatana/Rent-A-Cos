@@ -13,12 +13,12 @@ const uploads = Array.from(
   (_, i) =>
     'data:image/webp;base64,' + readFileSync('public/images/outfit-' + i + '.webp').toString('base64')
 )
-const origin = 'https://lotus.example'
+const origin = 'https://rent-a-cos.example'
 const roleKey = randomBytes(32).toString('hex')
 const env = {
-  LOTUS_DEMO: 'true',
-  LOTUS_ADMIN_SETUP_HASH: createHash('sha256').update(roleKey).digest('base64'),
-  LOTUS_MFA_KEY: randomBytes(32).toString('base64'),
+  RENT_A_COS_DEMO: 'true',
+  RENT_A_COS_ADMIN_SETUP_HASH: createHash('sha256').update(roleKey).digest('base64'),
+  RENT_A_COS_MFA_KEY: randomBytes(32).toString('base64'),
   DB: localDB()
 }
 const password = randomBytes(24).toString('base64')
@@ -31,7 +31,11 @@ function client(role, email) {
       const response = await api(
         new Request(origin + '/api/shop?role=' + as, {
           method: data ? 'POST' : 'GET',
-          headers: { 'Content-Type': 'application/json', Origin: origin, 'X-Lotus-Auth': this.token },
+          headers: {
+            'Content-Type': 'application/json',
+            Origin: origin,
+            'X-Rent-A-Cos-Auth': this.token
+          },
           body: data ? JSON.stringify(data) : undefined
         }),
         env

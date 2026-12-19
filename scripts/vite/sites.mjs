@@ -1,7 +1,7 @@
 import { environment } from '../environment.mjs'
 export function sites() {
   return {
-    name: 'lotus-api',
+    name: 'rent-a-cos-api',
     async configureServer(server) {
       const env = environment()
       server.middlewares.use(async (req, res, next) => {

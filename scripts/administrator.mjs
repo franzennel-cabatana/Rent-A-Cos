@@ -10,5 +10,9 @@ else
     'Private first-time administrator setup link. Do not share this link or commit .local/ to source control.\n' +
       url +
       '#setup=' +
-      encodeURIComponent(env.LOTUS_ADMIN_SETUP || JSON.parse(readFileSync('.local/server.json')).setup)
+      encodeURIComponent(
+        env.RENT_A_COS_ADMIN_SETUP ||
+          env.LOTUS_ADMIN_SETUP ||
+          JSON.parse(readFileSync('.local/server.json')).setup
+      )
   )

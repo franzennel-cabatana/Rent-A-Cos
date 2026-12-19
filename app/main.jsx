@@ -474,7 +474,7 @@ function App() {
       method: body ? 'POST' : 'GET',
       headers: {
         'Content-Type': 'application/json',
-        'X-Lotus-Auth': sessionStorage.getItem(roleKey) || ''
+        'X-Rent-A-Cos-Auth': sessionStorage.getItem(roleKey) || ''
       },
       body: body ? JSON.stringify(body) : undefined,
       cache: 'no-store'

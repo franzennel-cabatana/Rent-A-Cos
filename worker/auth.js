@@ -15,7 +15,10 @@ async function digest(token) {
   return to64(await crypto.subtle.digest('SHA-256', encoder.encode(token)))
 }
 const keyOf = (env) =>
-  crypto.subtle.importKey('raw', from64(env.LOTUS_MFA_KEY), 'AES-GCM', false, ['encrypt', 'decrypt'])
+  crypto.subtle.importKey('raw', from64(env.RENT_A_COS_MFA_KEY), 'AES-GCM', false, [
+    'encrypt',
+    'decrypt'
+  ])
 async function seal(env, secret, label) {
   const iv = random(12),
     key = await keyOf(env)
@@ -102,18 +105,18 @@ async function googleProof(token, env, m) {
 }
 export async function authenticate(s, role, req, a, env) {
   const now = Date.now(),
-    token = req.headers.get('X-Lotus-Auth')
+    token = req.headers.get('X-Rent-A-Cos-Auth') || req.headers.get('X-Lotus-Auth')
   const hash = token && (await digest(token))
   const member =
     hash &&
     s.members.find((m) => m.role === role && m.token === hash && m.expires > now && !m.suspended)
-  const demo = env.LOTUS_DEMO === 'true' && !env.PAYMONGO_SECRET_KEY?.startsWith('sk_live_')
+  const demo = env.RENT_A_COS_DEMO === 'true' && !env.PAYMONGO_SECRET_KEY?.startsWith('sk_live_')
   const base = {
     authenticated: !!member,
     member,
     demo,
     google: env.GOOGLE_CLIENT_ID || '',
-    emailOTP: !!(env.RESEND_API_KEY && env.LOTUS_SENDER)
+    emailOTP: !!(env.RESEND_API_KEY && env.RENT_A_COS_SENDER)
   }
   const fail = (error, changed = false) => ({ ...base, error, changed })
   if (a.type === 'logout') {
@@ -166,7 +169,7 @@ export async function authenticate(s, role, req, a, env) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + env.RESEND_API_KEY },
         body: JSON.stringify({
-          from: env.LOTUS_SENDER,
+          from: env.RENT_A_COS_SENDER,
           to: [email],
           subject: 'Rent-A-Cos verification',
           text: 'Your email verification code is ' + code + '. It expires in ten minutes.'
@@ -174,7 +177,7 @@ export async function authenticate(s, role, req, a, env) {
       })
       if (!res.ok) return { delivery: 'failed' }
     }
-    m.proof = await digest(code + m.uid + env.LOTUS_MFA_KEY)
+    m.proof = await digest(code + m.uid + env.RENT_A_COS_MFA_KEY)
     m.sent = now
     return demoMail ? { demoCode: code } : { delivery: 'sent' }
   }
@@ -197,7 +200,7 @@ export async function authenticate(s, role, req, a, env) {
       m.until < now ||
       !m.proof ||
       now - m.sent > 600000 ||
-      m.proof !== (await digest(a.proof + m.uid + env.LOTUS_MFA_KEY))
+      m.proof !== (await digest(a.proof + m.uid + env.RENT_A_COS_MFA_KEY))
     )
       return failed('The reset code is incorrect or expired. Request a new one.')
     if (typeof a.password !== 'string' || a.password.length < 10 || a.password.length > 120)
@@ -239,8 +242,8 @@ export async function authenticate(s, role, req, a, env) {
       if (m) return fail('This account already exists. Log in instead.')
       if (
         admin &&
-        (!env.LOTUS_ADMIN_SETUP_HASH ||
-          (await digest(String(a.setup || ''))) !== env.LOTUS_ADMIN_SETUP_HASH)
+        (!env.RENT_A_COS_ADMIN_SETUP_HASH ||
+          (await digest(String(a.setup || ''))) !== env.RENT_A_COS_ADMIN_SETUP_HASH)
       )
         return fail('Administrator credentials required.')
       if (!admin && !demoMail && !base.google && !base.emailOTP)
@@ -300,7 +303,7 @@ export async function authenticate(s, role, req, a, env) {
     } else if (
       !m.proof ||
       now - m.sent > 600000 ||
-      m.proof !== (await digest(a.proof + m.uid + env.LOTUS_MFA_KEY))
+      m.proof !== (await digest(a.proof + m.uid + env.RENT_A_COS_MFA_KEY))
     )
       return failed('Incorrect or expired email code.')
     m.verifiedEmail = true

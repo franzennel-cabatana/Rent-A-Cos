@@ -8,7 +8,11 @@ import { otp } from '../worker/auth.js'
 import app from '../dist/server/index.js'
 test('Light and dark themes, slideshow playback, signup, email, authenticator and profile', async (t) => {
   const url = 'https://shop.test/'
-  const env = { DB: localDB(), LOTUS_DEMO: 'true', LOTUS_MFA_KEY: randomBytes(32).toString('base64') }
+  const env = {
+    DB: localDB(),
+    RENT_A_COS_DEMO: 'true',
+    RENT_A_COS_MFA_KEY: randomBytes(32).toString('base64')
+  }
   const html = await (await app.fetch(new Request(url), env)).text()
   const doc = new JSDOM(html, { url, pretendToBeVisual: true })
   const { window } = doc
@@ -156,13 +160,13 @@ test('Light and dark themes, slideshow playback, signup, email, authenticator an
     'Owner posts a multi-photo costume with custom measurements and edits its cover',
     async () => {
       const setup = randomBytes(32).toString('hex')
-      env.LOTUS_ADMIN_SETUP_HASH = createHash('sha256').update(setup).digest('base64')
+      env.RENT_A_COS_ADMIN_SETUP_HASH = createHash('sha256').update(setup).digest('base64')
       async function account(role, email) {
         let token = ''
         async function post(data) {
           const resp = await fetch('/api/shop?role=' + role, {
             method: 'POST',
-            headers: { 'X-Lotus-Auth': token, 'Content-Type': 'application/json' },
+            headers: { 'X-Rent-A-Cos-Auth': token, 'Content-Type': 'application/json' },
             body: JSON.stringify({ ...data, email })
           })
           const result = await resp.json()

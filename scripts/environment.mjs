@@ -15,13 +15,14 @@ export function environment() {
       { mode: 0o600 }
     )
   const data = JSON.parse(readFileSync(file, 'utf8'))
-  const setup = process.env.LOTUS_ADMIN_SETUP || data.setup
+  const setup = process.env.RENT_A_COS_ADMIN_SETUP || process.env.LOTUS_ADMIN_SETUP || data.setup
   const env = {
     ...process.env,
-    LOTUS_DEMO: process.env.LOTUS_DEMO ?? 'true',
+    RENT_A_COS_DEMO: process.env.RENT_A_COS_DEMO ?? process.env.LOTUS_DEMO ?? 'true',
     DB: localDB('.local/lotus.sqlite'),
-    LOTUS_MFA_KEY: process.env.LOTUS_MFA_KEY || data.key,
-    LOTUS_ADMIN_SETUP_HASH: createHash('sha256').update(setup).digest('base64')
+    RENT_A_COS_MFA_KEY: process.env.RENT_A_COS_MFA_KEY || process.env.LOTUS_MFA_KEY || data.key,
+    RENT_A_COS_SENDER: process.env.RENT_A_COS_SENDER || process.env.LOTUS_SENDER,
+    RENT_A_COS_ADMIN_SETUP_HASH: createHash('sha256').update(setup).digest('base64')
   }
   return env
 }
