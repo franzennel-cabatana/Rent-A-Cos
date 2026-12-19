@@ -19,7 +19,7 @@ const keyOf = (env) =>
     'encrypt',
     'decrypt'
   ])
-async function seal(env, secret, label) {
+export async function seal(env, secret, label) {
   const iv = random(12),
     key = await keyOf(env)
   const cipher = await crypto.subtle.encrypt(
@@ -29,7 +29,7 @@ async function seal(env, secret, label) {
   )
   return to64(iv) + '.' + to64(cipher)
 }
-async function reveal(env, seed, label) {
+export async function reveal(env, seed, label) {
   const [iv, bytes] = seed.split('.').map(from64)
   return new TextDecoder().decode(
     await crypto.subtle.decrypt(
@@ -79,6 +79,7 @@ async function googleProof(token, env, m) {
       h.alg !== 'RS256' ||
       !['accounts.google.com', 'https://accounts.google.com'].includes(p.iss) ||
       p.aud !== env.GOOGLE_CLIENT_ID ||
+      !Number.isFinite(p.exp) ||
       p.exp * 1000 <= Date.now() ||
       p.nonce !== m.nonce ||
       p.email_verified !== true ||
@@ -107,10 +108,18 @@ export async function authenticate(s, role, req, a, env) {
   const now = Date.now(),
     token = req.headers.get('X-Rent-A-Cos-Auth') || req.headers.get('X-Lotus-Auth')
   const hash = token && (await digest(token))
+  const demo = env.RENT_A_COS_DEMO === 'true' && !env.PAYMONGO_SECRET_KEY?.startsWith('sk_live_')
   const member =
     hash &&
-    s.members.find((m) => m.role === role && m.token === hash && m.expires > now && !m.suspended)
-  const demo = env.RENT_A_COS_DEMO === 'true' && !env.PAYMONGO_SECRET_KEY?.startsWith('sk_live_')
+    s.members.find(
+      (m) =>
+        (demo || !m.email.endsWith('@lotus.test')) &&
+        m.role === role &&
+        m.token === hash &&
+        m.expires > now &&
+        !m.suspended &&
+        !m.banned
+    )
   const base = {
     authenticated: !!member,
     member,
@@ -145,7 +154,9 @@ export async function authenticate(s, role, req, a, env) {
         .toLowerCase()
   if (!admin && (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 180))
     return fail('Enter a valid email address.')
+  if (!demo && email.endsWith('@lotus.test')) return fail('Test accounts are disabled on this service.')
   let m = s.members.find((x) => x.email === email && x.role === role)
+  if (m?.banned) return fail('This account is banned. Contact the administrator.')
   if (m?.suspended) return fail('This account is suspended. Contact the administrator.')
   if (m?.cooldown > now) return fail('Too many attempts. Try again in five minutes.')
   function failed(message) {
@@ -157,15 +168,16 @@ export async function authenticate(s, role, req, a, env) {
         account.cooldown = now + 300000
       }
     }
-    return fail(message, !!m)
+    return fail(message, !!account)
   }
   const demoMail = demo && email.endsWith('@lotus.test')
   async function sendCode() {
     if (!demoMail && !base.emailOTP) return {}
-    if (m.sent && now - m.sent < 45000) return { delivery: 'recent' }
+    if (!demoMail && m.sent && now - m.sent < 45000) return { delivery: 'recent' }
     const code = String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000))
     if (!demoMail) {
       const res = await fetch('https://api.resend.com/emails', {
+        signal: AbortSignal.timeout(9000),
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + env.RESEND_API_KEY },
         body: JSON.stringify({
@@ -174,20 +186,21 @@ export async function authenticate(s, role, req, a, env) {
           subject: 'Rent-A-Cos verification',
           text: 'Your email verification code is ' + code + '. It expires in ten minutes.'
         })
-      })
-      if (!res.ok) return { delivery: 'failed' }
+      }).catch(() => null)
+      if (!res?.ok) return { delivery: 'failed' }
     }
     m.proof = await digest(code + m.uid + env.RENT_A_COS_MFA_KEY)
     m.sent = now
     return demoMail ? { demoCode: code } : { delivery: 'sent' }
   }
   if (a.type === 'reset-start') {
-    if (!m || !m.verifiedEmail) return { ...base, resetStarted: true, challenge: to64(random(32)) }
+    if (admin || !m || !m.verifiedEmail)
+      return { ...base, resetStarted: true, challenge: to64(random(32)) }
     if (!demoMail && !base.emailOTP)
       return fail('Password reset email is not configured. Contact the administrator.')
     const challenge = to64(random(32))
-    m.challenge = await digest(challenge)
-    m.until = now + 900000
+    m.resetChallenge = await digest(challenge)
+    m.resetUntil = now + 600000
     const mail = await sendCode()
     return { ...base, changed: true, challenge, resetStarted: true, ...mail }
   }
@@ -196,8 +209,8 @@ export async function authenticate(s, role, req, a, env) {
       !m ||
       !m.verifiedEmail ||
       !a.challenge ||
-      m.challenge !== (await digest(a.challenge)) ||
-      m.until < now ||
+      m.resetChallenge !== (await digest(a.challenge)) ||
+      m.resetUntil < now ||
       !m.proof ||
       now - m.sent > 600000 ||
       m.proof !== (await digest(a.proof + m.uid + env.RENT_A_COS_MFA_KEY))
@@ -215,6 +228,7 @@ export async function authenticate(s, role, req, a, env) {
       m.password = await hashPassword(a.password, m.salt, m.iterations)
     }
     delete m.token
+    delete m.resetChallenge
     delete m.proof
     delete m.challenge
     m.failed = 0
@@ -308,6 +322,7 @@ export async function authenticate(s, role, req, a, env) {
       return failed('Incorrect or expired email code.')
     m.verifiedEmail = true
     delete m.proof
+    delete m.sent
     return { ...base, changed: true, verifiedEmail: true }
   }
   if (!m.verifiedEmail) return fail('Verify your email first.')

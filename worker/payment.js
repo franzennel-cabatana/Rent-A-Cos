@@ -54,3 +54,15 @@ export async function paymentResult(env, r) {
   )
   return p?.id || (data.attributes.status === 'expired' ? 'expired' : null)
 }
+
+export async function expireSession(env, r) {
+  const result = await fetch(
+    'https://api.paymongo.com/v1/checkout_sessions/' + r.checkout.id + '/expire',
+    {
+      method: 'POST',
+      headers: { Authorization: 'Basic ' + btoa(env.PAYMONGO_SECRET_KEY + ':') },
+      signal: AbortSignal.timeout(9000)
+    }
+  )
+  if (!result.ok) throw Error('Could not confirm session expiration')
+}

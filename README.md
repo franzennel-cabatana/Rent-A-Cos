@@ -1,5 +1,7 @@
 # Rent-A-Cos
 
+**Deploying on Render?** Start with [the Render and API setup guide](RENDER.md). It covers the login fix, persistent storage, administrator activation, environment settings and the verification steps for each integration.
+
 Rent-A-Cos is a cosplay rental marketplace with a React frontend, a JavaScript API, and a SQLite database. It runs locally on Node.js 24 LTS. The project includes a sample catalog, an owner storefront, a rental calendar, and a separate administrator console.
 
 The header switch changes between a pastel daytime garden and a moonlit dark theme. The choice is saved on this device and applies to guest, renter, owner and administrator screens.
@@ -48,15 +50,15 @@ Owners set sizes separately for each costume in **My Store**. Choose any suggest
 
 ## Marketplace features
 
-The homepage highlights featured costumes and trending categories, remembers recently viewed listings in this browser, and rotates the banner every five seconds by default. Visitors can see verified-owner badges, a four-week availability calendar, costume condition, fit notes, pickup directions, and listing inclusions before requesting a rental. Owners can configure a refundable deposit, a per-day late fee, and zero to three cleaning-buffer days for each costume. A cleaning buffer blocks the following dates in both the calendar and server-side overlap checks.
+The homepage highlights featured costumes and trending categories, remembers recently viewed listings in this browser, and rotates the banner every five seconds by default. Visitors can see verified-owner badges, a monthly availability calendar with separate cleaning days, costume condition, fit notes, pickup directions, and listing inclusions before requesting a rental. Owners can configure a refundable deposit, a per-day late fee, and zero to three cleaning-buffer days for each costume. A cleaning buffer blocks the following dates in both the calendar and server-side overlap checks.
 
-An approved reservation expires after 24 hours if payment is not confirmed. Rental progress records timestamps for the request, approval, payment, pickup and return. In-app reminders appear around pickup and return dates while the application is being used. Renters and owners can message one another within a rental, then leave one rating and written review each after return. Either participant can report a rental or account; renters can also report a costume and attach before/after evidence photos. Administrators review reports and can record a deposit adjustment.
+After 24 hours an unpaid approval expires. For hosted checkouts the service verifies the provider status before releasing the dates. A payment includes rent and the refundable deposit. A tracker timestamps the request, approval, payment, pickup, return and completion. In-app reminders cover pickup and return. Enable Resend to add email reminders.
 
-The deposit is included in the checkout total. At return, the app calculates the refund due after any configured late fee and administrator-recorded damage adjustment. **The app records these amounts but does not issue PayMongo refunds or collect excess late fees automatically**; settle those amounts with the renter through the payment provider and retain the transaction record. Use test-mode payments for demonstrations.
+Renters and owners can message each other on their rental, submit private before-and-after photos and flag issues. Administrators can review evidence and record a deposit adjustment. The owner confirms settlement after the return. Each party can then leave a rating and review. Late fees apply to each started day past 5 PM in Manila. **Refunds, any additional fee collection and owner payouts are manual.** Record settlement only after handling these amounts.
 
-Account recovery uses the verified email address when Resend is configured, or the test mailbox in demo mode. Each authenticator setup displays one-time MFA recovery codes; signed-in members can replace them from their profile. Recent sign-in times and browser identifiers are available in the profile. A new-browser sign-in creates an in-app alert. Administrators can suspend or reinstate accounts, and profile, suspension and report-resolution actions appear in the administrator activity log.
+Recovery uses verified email via Resend or a classroom mailbox. Save the one-time MFA recovery codes when enrolling. Members can replace codes and review recent sign-ins in their profile. Signing in from a different browser triggers an in-app alert. Administrators can suspend, ban or reinstate members. Restrictions invalidate the current session and hide affected owner listings.
 
-The owner dashboard summarizes rental earnings, pending requests, overdue returns and most-rented costumes. The administrator overview shows revenue, pending verification, overdue rentals, open reports, most-rented costumes and a six-month revenue chart. Earnings and revenue are calculated from rental charges, not refundable deposits.
+The renter dashboard offers upcoming dates, payment history, reviews, reports and favorites. The owner dashboard summarizes earnings, pending requests, overdue returns and most-rented costumes. Administration includes user and report totals, transactions, dispute management, verification, a six-month revenue chart and activity history. Revenue excludes deposits.
 
 ## Demonstrate a full rental
 
@@ -70,24 +72,26 @@ Use separate browser tabs opened independently for each role. Keep the same serv
 6. As renter, select a costume. Read and agree to its rules before choosing a size and dates. Submit the request. Rates are in Philippine pesos per rental day. A pickup on Friday and return on Sunday costs two days. Both dates are reserved to prevent a same-day handoff conflict.
 7. Open **Requests** or the notification bell as owner and approve the request. A competing request for the same costume on overlapping dates is declined. The renter can now pay.
 8. In **My Rentals**, open the approved rental, choose Card, E-wallet or Bank transfer and confirm the demo payment. Both calendars now show pickup or handoff at 10 AM and return at 5 PM, in Manila time. Open a calendar event to export to Google Calendar or download both dates as an iCalendar file.
-9. The owner confirms handoff, then confirms return. The listing changes to **Rented** and then **Open to Rent**. Owners can leave a costume unavailable for cleaning or repairs.
+9. The owner confirms handoff, then confirms return. Record condition photos, settle the balance and mark the rental complete before leaving a review. The listing changes to **Rented** and then **Open to Rent**. Owners can leave a costume unavailable for cleaning or repairs.
 10. Under **Display currency** in the footer, choose USD, EUR, JPY or SGD to demonstrate a live HTTP request. The application retains PHP pricing if the exchange service is unavailable.
 
 Use the profile menu to edit account details or log out. Changes to a legal name or phone number require another review. A new login for the same account replaces its previous session. If a code was just used, wait for the authenticator to show the next code.
 
 ## Optional integrations
 
-Copy `.env.example` to `.env` and restart the server to configure providers. Do not commit secrets. Each deployment should have its own fresh database and private key. Set `RENT_A_COS_DEMO=false` and use a separate database for non-demo use. Never reuse demonstration accounts for real transactions.
+Copy `.env.example` to `.env` for local use. Set hosted values in Render and restart after changes. Keep secrets private. Use `RENT_A_COS_DEMO=false` and a separate database before accepting real accounts.
 
-| Service                       | Setup and behavior                                                                                                                                                                                                                                                                                                                                                                                     |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Frankfurter                   | The server requests PHP exchange rates from [Frankfurter](https://frankfurter.dev/). No account is required. Only the currency codes are sent. Conversion is for display only.                                                                                                                                                                                                                         |
-| Google Identity Services      | Register the exact site origin as an authorized JavaScript origin and set `GOOGLE_CLIENT_ID`. Users can confirm the same email entered at registration. The server checks the signature, issuer, audience, expiration, nonce, verified email and address.                                                                                                                                              |
-| Resend                        | Set `RESEND_API_KEY` and `RENT_A_COS_SENDER` using a verified sender domain. Codes expire after ten minutes. Test mailbox addresses stay local during demo mode.                                                                                                                                                                                                                                       |
-| PayMongo                      | Set `PAYMONGO_SECRET_KEY` to a merchant test key. Enable the appropriate card, GCash, Maya and direct online banking payment methods in the merchant account. Use an HTTPS origin accepted by the provider. The server creates the Checkout Session. Only a matching paid payment, reference, amount and currency update the rental. A user returning from checkout can also choose **Check payment**. |
-| Google Maps                   | Pickup locations open as Google Maps search/directions links. No API key or location tracking is used.                                                                                                                                                                                                                                                                                                 |
-| Google Calendar and iCalendar | The app schedules events in both internal calendars upon payment. Google Calendar opens a prefilled event for the user to save. An ICS file contains both dates. This is not background calendar synchronization and needs no access to a personal calendar.                                                                                                                                           |
-| Costume photo storage         | Listing and report photos are stored by the app in SQLite. Cloudinary upload/optimization is not enabled; configure a storage provider before using the app for production-scale media.                                                                                                                                                                                                                |
+| Service | Behavior |
+|---|---|
+| Frankfurter | Converts displayed prices from PHP. No key required. |
+| Google Identity Services | Checks Google identity, email, audience and nonce against signup. |
+| Resend | Sends verification, recovery and scheduled pickup and return emails. |
+| PayMongo | Hosts checkout in PHP and confirms payment details. Test keys are recommended. |
+| Google Maps | Directions work without a key. The Maps Embed API adds an inline map. |
+| Google Calendar | Each connected account receives upcoming paid rental events automatically. Google links and ICS export work without a connection. |
+| Cloudinary | Signed image uploads and optimized delivery for new public listing photos. Private evidence stays in the database. |
+
+[Configure and test the providers](RENDER.md).
 
 ## Implementation and testing
 
@@ -100,8 +104,8 @@ Copy `.env.example` to `.env` and restart the server to configure providers. Do 
 
 ## Repository hygiene and scope
 
-Upload the source files, lockfile, migrations, tests, assets and documentation. Keep `.local/`, `.env`, generated `dist/` and `node_modules/` out of Git. The local database and private encryption key are stored together under `.local/`. Protect both and keep them private. Back up the directory before moving the app.
+Upload the source files, lockfile, migrations, tests, assets and documentation. Keep `.local/`, `.env`, generated `dist/` and `node_modules/` out of Git. The local database and generated encryption key default to `.local/`. The hosted data directory can be set with `RENT_A_COS_DATA_DIR`. Protect both and keep them private. Back up the directory before moving the app.
 
-The demo uses manual identity reviews and a simulated mailbox and checkout. Resend and PayMongo require provider credentials; Google Identity Services requires an authorized client ID. Personal calendars require a user-initiated save. Before using real customer data, configure secure backups, request throttling at the hosting boundary, payment webhooks and reconciliation, actual refund and merchant payout handling, and retention rules for profile data. The single-shop versioned state is intended for classroom traffic.
+The demo uses manual identity reviews and a simulated mailbox and checkout. Resend and PayMongo require provider credentials; Google Identity Services requires an authorized client ID. Automatic personal calendar updates require each user to grant permission. Before using real customer data, configure secure backups, request throttling at the hosting boundary, payment webhooks and reconciliation, actual refund and merchant payout handling, and retention rules for profile data. The single-shop versioned state is intended for classroom traffic.
 
 The sample costume images are generated illustrations of cosplay photography. Character and franchise names identify the sample costumes. Replace them with owner-approved photos and listing details for a real store. Font and library notices are in `licenses/`.
