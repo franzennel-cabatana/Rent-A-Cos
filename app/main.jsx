@@ -144,8 +144,7 @@ const tabIcons = {
 function Brand() {
   return (
     <span className="brand">
-      <img src="/lotus.svg" alt="" />
-      Rent-A-<span>Cos</span>
+      <img src="/images/rent-a-cos.webp" alt="Rent-A-Cos" width="420" height="420" />
     </span>
   )
 }
@@ -214,20 +213,14 @@ function Status({ r }) {
   )
 }
 function Avatar({ role }) {
-  return role === 'Renter' ? (
-    <span className="avatar">
-      <img src="/images/outfit-4.webp" alt="" />
-    </span>
-  ) : (
-    <span className="avatar">{initials[role]}</span>
-  )
+  return <span className="avatar">{initials[role]}</span>
 }
 function ThemeSwitch() {
   const { dark, setDark } = useShop()
   useEffect(() => {
     const theme = dark ? 'dark' : 'light'
     document.documentElement.dataset.theme = theme
-    document.querySelector('meta[name="theme-color"]').content = dark ? '#1e1520' : '#fffdfa'
+    document.querySelector('meta[name="theme-color"]').content = dark ? '#112933' : '#fffefb'
   }, [dark])
   function toggleTheme() {
     const next = !dark
@@ -759,11 +752,17 @@ function Explore({ saved }) {
     .slice(0, 4)
   const popularity = (k) =>
     all.filter((x) => x.category === k).reduce((n, x) => n + 1 + (x.demand || 0), 0)
-  const trending = [...categories].sort((a, b) => popularity(b) - popularity(a))
+  const trending = categories
+    .filter((k) => popularity(k) > 0)
+    .sort((a, b) => popularity(b) - popularity(a))
   const items = all.filter(
     (x) =>
       (type === 'All' || x.category === type) &&
-      (!q || [x.name, x.series, x.category].join(' ').toLowerCase().includes(q.toLowerCase().trim())) &&
+      (!q ||
+        [x.name, x.series, x.category, x.variant || '']
+          .join(' ')
+          .toLowerCase()
+          .includes(q.toLowerCase().trim())) &&
       (!dates.from || x.status === 'Open to Rent') &&
       (!filter.sizes.length ||
         filter.sizes.some((s) => x.sizes.some((k) => k.toLowerCase() === s.toLowerCase()))) &&
@@ -1731,7 +1730,10 @@ function Item() {
         <CostumeGallery costume={x} />
         <div className="detailbody stack">
           <div>
-            <span className="meta">{x.series}</span>
+            <span className="meta">
+              {x.series}
+              {x.variant && ' · ' + x.variant}
+            </span>
             <h2>{x.name}</h2>
             <div className="price">
               <strong>{money(x.price)}</strong> / day

@@ -132,7 +132,7 @@ test('Provider-backed signup, account-bound Calendar consent, reminders, and opt
     item: item.id,
     from: phDate(),
     to: plusDay(phDate()),
-    size: 'L',
+    size: item.sizes[0],
     price: item.price,
     agreed: true,
     rules: item.rules

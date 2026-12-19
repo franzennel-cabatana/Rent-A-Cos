@@ -37,55 +37,66 @@
 }
 :root,
 .bannerPreview[data-theme='light'] {
-  /* The six reference colors. Darker shades keep links and body text legible. */
-  --leaf: #00a66c;
-  --cream: #fff0c1;
-  --gold: #f8d77b;
-  --lotus: #dc376e;
-  --petal: #f993a6;
-  --blush: #fcd0d5;
+  /* Lotus mark, lettering, leaves and sunshine accents from the supplied logo. */
+  --teal: #1ba59f;
+  --leaf: #30c36a;
+  --mint: #4fbd94;
+  --gold: #ffce62;
+  --cream: #fff1bf;
+  --peach: #ffae5b;
+  --lotus: #ef6c9f;
+  --petal: #ff93b6;
+  --coral: #ff9999;
+  --blush: #ffd1df;
 
   color-scheme: light;
-  --canvas: #fffaf8;
-  --header: #fffdfa;
+  --canvas: #fffcf8;
+  --header: #fffefb;
   --panel: #ffffff;
-  --dim: #fff2f2;
-  --ink: #34262c;
-  --heading: #184c40;
-  --muted: #705d64;
-  --line: #eedcdf;
-  --control-line: #dfcbd0;
-  --field-line: #ad9199;
-  --pink: #ad2352;
-  --hero-accent: #c8275d;
-  --hero-body: #44373c;
-  --positive: #006644;
-  --positive-bg: #dcf6e9;
+  --dim: #eff9f6;
+  --ink: #213b42;
+  --heading: #09575b;
+  --muted: #52666a;
+  --line: #dcebe6;
+  --control-line: #cadfd9;
+  --field-line: #859e9a;
+  --pink: #ae245d;
+  --hero-accent: #bc235e;
+  --hero-body: #28454b;
+  --positive: #006951;
+  --positive-bg: #d7f7e9;
   --caution: #704212;
   --caution-bg: var(--cream);
-  --selected: #ffe4e9;
-  --hover: #fff0f2;
-  --hover-ink: #871c43;
-  --hover-border: #e590a3;
-  --primary: var(--petal);
-  --primary-ink: #46172b;
-  --primary-hover: #ffb0bd;
-  --note: #fff6d9;
+  --selected: #ffe2ed;
+  --hover: #fff0f4;
+  --hover-ink: #92244b;
+  --hover-border: #ea92ae;
+  --primary: linear-gradient(110deg, #ff89b6, var(--coral) 75%, #ffb38a);
+  --primary-ink: #42152d;
+  --primary-hover: #ffb1bb;
+  --note: #fff4cf;
   --note-ink: #594218;
   --input: white;
-  --icon-glass: #fffdf9e8;
-  --icon-edge: #ffffffb8;
-  --search-glass: #fffefdf2;
-  --search-edge: #f6ced4;
-  --shadow: #7c3b5024;
-  --overlay: #421d325e;
-  --hero-fallback: #ffe7e0;
-  --hero-wash: linear-gradient(90deg, #fff3dded, #ffe6e7df 25%, #ffe8ec96 38%, transparent 60%);
-  --hero-small: linear-gradient(90deg, #fff2dfef 4%, #ffe5e6d9 37%, transparent 68%);
+  --icon-glass: #fffffff0;
+  --icon-edge: #ffffffc4;
+  --search-glass: #fffffffa;
+  --search-edge: #f4ccd7;
+  --shadow: #28504f20;
+  --overlay: #0b303f72;
+  --hero-fallback: #ffefeb;
+  --hero-wash: linear-gradient(
+    100deg,
+    #dbfbf2 1%,
+    #fdf4db 18%,
+    #ffebef 33%,
+    #ffe0eabc 43%,
+    transparent 61%
+  );
+  --hero-small: linear-gradient(96deg, #defbf2 0%, #fff3df 25%, #ffe9efec 39%, transparent 70%);
   --hero-phone:
-    linear-gradient(90deg, #fff2dff5, #ffe7e6bd 43%, transparent 73%),
-    linear-gradient(0deg, var(--hero-fallback) 15%, #ffe7e68c 39%, transparent 68%);
-  --star: #e7ad3d;
+    linear-gradient(0deg, var(--hero-fallback) 22%, #ffefe9c9 42%, transparent 67%),
+    linear-gradient(92deg, #ddfcf2f0 0%, #ffecf587 36%, transparent 67%);
+  --star: #efa32c;
   --serif: Bloom, Georgia, serif;
   font:
     100% DM,
@@ -96,48 +107,46 @@
 :root[data-theme='dark'],
 .bannerPreview[data-theme='dark'] {
   color-scheme: dark;
-  --canvas: #160f19;
-  --header: #1e1520;
-  --panel: #261c29;
-  --dim: #312433;
-  --ink: #fff7f5;
-  --heading: #fff2e0;
-  --muted: #d5c1cd;
-  --line: #4a3549;
-  --control-line: #5e465b;
-  --field-line: #947b8d;
-  --pink: #ffa4b9;
-  --hero-accent: #ffacc3;
-  --hero-body: #fff2f6;
-  --positive: #93e4bf;
-  --positive-bg: #133e34;
+  --canvas: #0b1c25;
+  --header: #112933;
+  --panel: #142e38;
+  --dim: #193944;
+  --ink: #f5fffc;
+  --heading: #9df1dd;
+  --muted: #b6cdd1;
+  --line: #294853;
+  --control-line: #40616b;
+  --field-line: #74949e;
+  --pink: #ff9abe;
+  --hero-accent: #ff9cbc;
+  --hero-body: #fff6f8;
+  --positive: #85e8be;
+  --positive-bg: #13493e;
   --caution: var(--gold);
   --caution-bg: #463326;
-  --selected: #502a3d;
-  --hover: #432b40;
-  --hover-ink: #ffc6d1;
-  --hover-border: #cb8aa4;
-  --primary: #ffa4b9;
+  --selected: #50273e;
+  --hover: #422a40;
+  --hover-ink: #ffd0db;
+  --hover-border: #d67ba1;
+  --primary: linear-gradient(110deg, #ff94c0, #ffafa3);
   --primary-hover: var(--blush);
-  --note: #3d2d35;
+  --note: #40312f;
   --note-ink: var(--cream);
-  --input: #1c1320;
-  --icon-glass: #1c1024cc;
-  --icon-edge: #fff1fc36;
-  --search-glass: #291b2bea;
-  --search-edge: #fbcae76b;
-  --shadow: #08030a52;
-  --overlay: #090610b8;
-  --hero-fallback: #211329;
+  --input: #0a202a;
+  --icon-glass: #0a222ee3;
+  --icon-edge: #d8fff63d;
+  --search-glass: #142e38f5;
+  --search-edge: #a5fce366;
+  --shadow: #00091252;
+  --overlay: #001017ba;
+  --hero-fallback: #122633;
   --hero-wash:
-    linear-gradient(90deg, #211023ec, #28122ad4 27%, #31132873 43%, transparent 65%),
-    linear-gradient(0deg, #110e16b3, transparent 28%);
-  --hero-small:
-    linear-gradient(90deg, #221123f0 5%, #241125d9 37%, transparent 68%),
-    linear-gradient(0deg, #110e16cd, transparent 38%);
+    linear-gradient(100deg, #073939, #142534 23%, #281c32 34%, #371c38ba 44%, transparent 63%),
+    linear-gradient(0deg, #05131b96, transparent 35%);
+  --hero-small: linear-gradient(95deg, #0a363b 4%, #152835 31%, #291b33e0 42%, transparent 70%);
   --hero-phone:
-    linear-gradient(90deg, #200f22f0 0%, #211121be 43%, transparent 75%),
-    linear-gradient(0deg, var(--hero-fallback) 15%, #110e166b 45%, transparent 70%);
+    linear-gradient(0deg, var(--hero-fallback) 23%, #122633c7 43%, transparent 66%),
+    linear-gradient(90deg, #082631e6, #21172b67 46%, transparent 76%);
   --star: var(--gold);
 }
 * {
@@ -288,26 +297,24 @@ footer,
   justify-content: space-between;
 }
 .bar {
-  height: 76px;
+  height: 84px;
   gap: 26px;
 }
 .logo {
   color: var(--ink);
 }
 .brand {
-  white-space: nowrap;
-  color: var(--heading);
-  font-family: var(--serif);
-  font-weight: 600;
-  font-size: 2.12rem;
-  letter-spacing: -0.053em;
-  line-height: 1;
+  width: 100px;
+  height: 70px;
+  overflow: hidden;
+  justify-content: center;
+  flex-shrink: 0;
 }
 .brand img {
-  width: 43px;
-  margin-right: 10px;
+  width: 100%;
+  height: auto;
+  flex-shrink: 0;
 }
-.brand span,
 .link,
 .meta,
 .tinted,
@@ -337,7 +344,7 @@ nav button.selected:after {
   content: '';
   height: 2px;
   bottom: -1px;
-  background: var(--petal);
+  background: linear-gradient(90deg, var(--teal), var(--mint), var(--gold), var(--lotus));
   border-radius: 10px;
   width: 100%;
 }
@@ -864,10 +871,8 @@ footer {
   color: var(--muted);
 }
 footer .brand {
-  font-size: 1.55rem;
-}
-footer .brand img {
-  width: 33px;
+  width: 90px;
+  height: 64px;
 }
 footer > div {
   gap: 28px;
@@ -1500,12 +1505,6 @@ details[open] summary {
   .guest {
     gap: 18px;
   }
-  .brand {
-    font-size: 1.9rem;
-  }
-  .brand img {
-    width: 37px;
-  }
   .guest .primary {
     padding-inline: 20px;
   }
@@ -1578,13 +1577,6 @@ details[open] summary {
   .bar {
     padding-top: 10px;
     row-gap: 3px;
-  }
-  .brand {
-    font-size: 1.68rem;
-  }
-  .brand img {
-    width: 33px;
-    margin-right: 6px;
   }
   .guest {
     gap: 15px;
@@ -1804,12 +1796,6 @@ details[open] summary {
     flex-wrap: wrap;
     gap: 15px;
   }
-  footer .brand {
-    font-size: 1.35rem;
-  }
-  footer .brand img {
-    width: 29px;
-  }
   footer > div {
     gap: 15px;
   }
@@ -1879,12 +1865,6 @@ details[open] summary {
   }
 }
 @media (max-width: 400px) {
-  .bar .brand {
-    font-size: clamp(1.26rem, 6.3vw, 1.58rem);
-  }
-  .bar .brand img {
-    width: 29px;
-  }
   .tools .outline {
     font-size: 0;
     gap: 0;
@@ -2010,9 +1990,6 @@ details[open] summary {
   .actions,
   .guest {
     gap: 6px;
-  }
-  .bar .brand img {
-    width: 26px;
   }
 }
 .ownerSizes {
@@ -2374,7 +2351,7 @@ details[open] summary {
   width: 12px;
   height: 19px;
   border-radius: 100% 0 100% 0;
-  background: #f993a6a8;
+  background: #ef6c9fa1;
   animation: petal-float 12s linear infinite;
 }
 .petalDrift i:nth-child(2) {
@@ -2577,11 +2554,11 @@ details[open] summary {
 .loading::before {
   content: '';
   display: inline-block;
-  width: 38px;
-  height: 38px;
+  width: 58px;
+  height: 58px;
   margin-right: 12px;
   vertical-align: middle;
-  background: url('/lotus.svg') center / contain no-repeat;
+  background: url('/images/rent-a-cos-icon.webp') center / contain no-repeat;
   animation: lotus-bloom 1.8s ease-in-out infinite;
 }
 @keyframes lotus-bloom {
@@ -2873,4 +2850,104 @@ details[open] summary {
     width: 44px;
     height: 57px;
   }
+}
+
+/* Use the supplied mark at its natural proportions, including in the mobile bar. */
+@media (max-width: 900px) {
+  .bar {
+    padding-top: 6px;
+    row-gap: 0;
+  }
+  .bar .brand {
+    width: 84px;
+    height: 60px;
+  }
+}
+@media (max-width: 400px) {
+  .bar .brand {
+    width: 73px;
+    height: 54px;
+  }
+}
+@media (max-width: 355px) {
+  .bar .brand {
+    width: 64px;
+    height: 47px;
+  }
+}
+/* Anchor each photograph behind its theme fade without changing admin uploads. */
+.heroSlide[src*='/images/cosplay/'],
+.bannerPreview img[src*='/images/cosplay/'] {
+  left: auto;
+  width: 69%;
+  object-position: 55% 30%;
+}
+:is(.heroSlide, .bannerPreview img)[src$='/nicole-3.webp'] {
+  object-position: 72% 12%;
+}
+:is(.heroSlide, .bannerPreview img)[src$='/rengoku-2.webp'] {
+  object-position: 50% 7%;
+}
+@media (max-width: 900px) {
+  .heroSlide[src*='/images/cosplay/'] {
+    width: 75%;
+  }
+}
+@media (max-width: 680px) {
+  .heroSlide[src*='/images/cosplay/'] {
+    width: 100%;
+    height: 75%;
+    object-position: 30% center;
+  }
+  .heroSlide[src$='/nicole-3.webp'] {
+    object-position: 61% center;
+  }
+}
+@media (min-width: 681px) {
+  .heroText h1 {
+    color: var(--heading);
+  }
+}
+.spotlightCard:hover {
+  border-color: var(--mint);
+}
+.trending .chip:not(.on):hover {
+  background: var(--positive-bg);
+  color: var(--positive);
+  border-color: var(--mint);
+}
+.trending .chip span {
+  color: var(--positive);
+  font-weight: 700;
+}
+.trending .chip.on span {
+  color: inherit;
+}
+.rentQuick:not(:disabled) {
+  font-weight: 700;
+}
+/* Keep portraits and off-center subjects in frame on small cards. */
+:is(.card, .spotlightCard, .galleryRail, .row) img[src$='/frieren-1.webp'] {
+  object-position: 82% 30%;
+}
+:is(.card, .spotlightCard, .galleryRail, .row) img[src$='/riyo-1.webp'] {
+  object-position: 69% 40%;
+}
+:is(.card, .spotlightCard, .galleryRail, .row) img[src$='/cc-1.webp'] {
+  object-position: 67% 30%;
+}
+:is(.card, .spotlightCard, .galleryRail, .row) img[src$='/nicole-1.webp'] {
+  object-position: 50% 44%;
+}
+:is(.card, .spotlightCard, .galleryRail, .row) img[src$='/hinako-1.webp'] {
+  object-position: 50% 50%;
+}
+/* The third Nick Wilde file is also the first portrait. Show the tie and ears in detail. */
+.galleryStage .portrait[src$='/nick-3.webp'],
+.galleryRail img[src$='/nick-3.webp'] {
+  transform: scale(1.55);
+  transform-origin: 50% 15%;
+}
+.galleryRail button {
+  overflow: hidden;
 }

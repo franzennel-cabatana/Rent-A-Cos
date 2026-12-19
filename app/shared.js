@@ -43,119 +43,147 @@ export const day = (d, year = false) =>
   })
 export const range = (from, to) =>
   day(from, from.slice(0, 4) !== to.slice(0, 4)) + ' – ' + day(to, true)
-export const stock = [
+// Sample listings use stable IDs independent of their display order.
+// A range in a folder name is one adjustable size, not two copies of a set.
+const sets = [
   [
-    'Raiden Shogun',
-    'Genshin Impact',
+    'nicole',
+    'Nicole Demara',
+    'Zenless Zone Zero',
     'Games',
     850,
-    'S, M',
-    'Embroidered kimono, obi, wig, hair ornament, gloves and foam katana.'
+    'M',
+    'Cunning Cutie set with a pink top, blue vest, shorts, belt and hair bows.'
   ],
   [
-    'Satoru Gojo',
-    'Jujutsu Kaisen',
+    'rengoku',
+    'Kyojuro Rengoku',
+    'Demon Slayer',
     'Anime',
     600,
-    'L, XL',
-    'High-collar jacket, matching trousers, white wig, blindfold and round sunglasses.'
+    'M-L',
+    'Black uniform, white belt, flame-edged haori and two-tone wig.'
   ],
   [
-    'Yor Forger',
-    'Spy × Family',
+    'frieren',
+    'Frieren',
+    'Frieren',
     'Anime',
     700,
-    'S, M',
-    'Thorn Princess dress, gold rose headband, long gloves, wig and two foam stilettos.'
+    'S',
+    'White and gold capelet, tunic, striped shirt, belt and pointed ears.'
   ],
   [
-    'Saber',
-    'Fate/stay night',
-    'Anime',
-    950,
-    'M, L',
-    'Blue gown, silver EVA armor, gauntlets, blonde wig and a lightweight Excalibur prop.'
-  ],
-  [
-    'Yae Miko',
-    'Genshin Impact',
-    'Games',
-    900,
-    'S, M',
-    'Shrine maiden robe, pink wig with fox ears, gold ornaments, obi and earrings.'
-  ],
-  [
-    'Howl',
-    'Howl’s Moving Castle',
-    'Movies',
-    650,
-    'M, L',
-    'Diamond-patterned cape, white blouse, black trousers, pendant and blonde wig.'
-  ],
-  [
-    'Forest Elf',
-    'Original design',
-    'Fantasy',
-    800,
-    'XS, S',
-    'Leaf-trimmed dress, silver wig, pointed ears, crown and forest-green cape.'
-  ],
-  [
-    'Doctor Strange',
-    'Marvel',
-    'Movies',
-    1000,
-    'L, XL, XXL',
-    'Cloak of Levitation, navy tunic, belt, bracers and Eye of Agamotto pendant.'
-  ],
-  [
-    'Elsa',
-    'Frozen',
-    'Movies',
-    750,
-    'S, M, L',
-    'Sequined blue gown, sheer snowflake cape and braided blonde wig.'
-  ],
-  [
-    'Celestial Witch',
-    'Original design',
-    'Fantasy',
-    800,
-    'M, L',
-    'Star-embroidered hat, moon necklace, midnight-blue dress and capelet.'
-  ],
-  [
-    'Roronoa Zoro',
-    'One Piece',
-    'Anime',
-    700,
-    'L, XL',
-    'Green robe, sash, cropped green wig and three lightweight prop swords.'
-  ],
-  [
+    'miku',
     'Hatsune Miku',
     'Vocaloid',
     'Vocaloid',
     650,
-    'XS, S, M',
-    'Twin-tail wig, silver top, pleated skirt, sleeves, teal tie and headphones.'
+    'M-L',
+    'Racing Miku set with a white racing jacket, black shorts and turquoise twin tails.'
+  ],
+  [
+    'ada',
+    'Ada Wong',
+    'Resident Evil',
+    'Games',
+    900,
+    'M-L',
+    'Red dress, black gloves, harness, belt and short black wig.'
+  ],
+  [
+    'riyo',
+    'Riyo Reaper',
+    'Gachiakuta',
+    'Anime',
+    650,
+    'M',
+    'White jacket, dark top, trousers, belt and red wig.'
+  ],
+  [
+    'burnice',
+    'Burnice',
+    'Zenless Zone Zero',
+    'Games',
+    800,
+    'M',
+    'Black and red jacket, skirt, gloves, glasses and a blonde wig.',
+    4
+  ],
+  [
+    'reze',
+    'Reze',
+    'Chainsaw Man',
+    'Anime',
+    1000,
+    'S',
+    'Bomb Devil set with a replica helmet, collared shirt, bow, black shorts and long gloves.',
+    4
+  ],
+  [
+    'cc',
+    'C.C.',
+    'Code Geass',
+    'Anime',
+    750,
+    'M',
+    'Blue and gold gown, matching gloves, headpiece and long green wig.'
+  ],
+  [
+    'tayama',
+    'Tayama',
+    'Smoking Behind the Supermarket With You',
+    'Anime',
+    800,
+    'M-L',
+    'Black jacket, white dress, slim belt, choker and burgundy wig.'
+  ],
+  [
+    'hinako',
+    'Hinako Shimizu',
+    'Silent Hill f',
+    'Games',
+    700,
+    'S',
+    'Navy sailor uniform with white trim, red scarf and pleated skirt.'
+  ],
+  [
+    'nick',
+    'Nick Wilde',
+    'Zootopia',
+    'Movies',
+    950,
+    'L',
+    'Green patterned shirt, striped tie, orange wig and fox ears.'
   ]
-].map(([name, series, category, price, fit, includes], i) => ({
-  name,
-  series,
-  category,
-  price,
-  sizes: fit.split(', '),
-  includes,
-  photo: '/images/outfit-' + i + '.webp',
-  photos: ['outfit', 'garment', 'detail'].map((view) => '/images/' + view + '-' + i + '.webp'),
-  id: 'costume-' + i,
-  owner: 'studio',
-  location: 'SM Megamall, Building A entrance, Mandaluyong',
-  status: 'Open to Rent',
-  rules:
-    'Do keep the set dry and return every piece in the garment bag. Tell the owner promptly about any damage.\n\nDo not cut or restyle the wig, alter the costume, wash it, or use permanent adhesives.'
-}))
+]
+export const stock = sets.map(([key, name, series, category, price, fit, includes, count = 3]) => {
+  const photos = Array.from(
+    { length: count },
+    (_, i) => '/images/cosplay/' + key + '-' + (i + 1) + '.webp'
+  )
+  return {
+    id: 'cosplay-' + key,
+    name,
+    series,
+    category,
+    price,
+    includes,
+    ...(key === 'nicole'
+      ? { variant: 'Cunning Cutie' }
+      : key === 'miku'
+        ? { variant: 'Racing Miku' }
+        : {}),
+    sizes: [fit],
+    photos,
+    photo: photos[0],
+    owner: 'studio',
+    location: 'SM Megamall, Building A entrance, Mandaluyong',
+    status: 'Open to Rent',
+    rules:
+      'Do keep the set dry and return every piece in the garment bag. Tell the owner promptly about any damage.\n\nDo not cut or restyle the wig, alter the costume, wash it, or use permanent adhesives.'
+  }
+})
 export function eventsOf(rentals, role) {
   return rentals
     .filter(paid)
@@ -172,30 +200,17 @@ export function eventsOf(rentals, role) {
     .sort((a, b) => (a.date + a.hour).localeCompare(b.date + b.hour))
 }
 
-// Built-in art has a second exposure for dark mode. A custom photo works in both modes.
+// A theme-specific gradient sits above both bundled and administrator-uploaded photos.
+const feature = (key, view, alt) => {
+  const item = stock.find((entry) => entry.id === 'cosplay-' + key)
+  const photo = item.photos[view - 1]
+  return { id: key, item: item.id, alt, day: photo, night: photo }
+}
 export const defaultBanner = {
   seconds: 5,
   slides: [
-    {
-      id: 'garden',
-      alt: 'Yae Miko in a lotus garden',
-      day: '/images/garden-day.webp',
-      night: '/images/garden.webp',
-      item: 'costume-4'
-    },
-    {
-      id: 'meadow',
-      alt: 'Howl in a flower meadow',
-      day: '/images/meadow-0.webp',
-      night: '/images/meadow-1.webp',
-      item: 'costume-5'
-    },
-    {
-      id: 'wisteria',
-      alt: 'Raiden Shogun under wisteria',
-      day: '/images/wisteria-0.webp',
-      night: '/images/wisteria-1.webp',
-      item: 'costume-0'
-    }
+    feature('nicole', 3, 'Nicole Demara in her pink and blue Cunning Cutie outfit'),
+    feature('frieren', 2, 'Frieren exploring the forest in a white and gold cape'),
+    feature('rengoku', 2, 'Kyojuro Rengoku in a flame-edged haori against a gold backdrop')
   ]
 }

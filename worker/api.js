@@ -1,3 +1,4 @@
+import { updateSamples } from './sample-upgrade.js'
 import {
   canSync,
   canMail,
@@ -63,6 +64,7 @@ const initial = () => ({
     }
   ],
   items: stock,
+  photoCatalog: 1,
   rentals: [],
   favorites: [],
   notes: [],
@@ -1145,6 +1147,7 @@ export async function api(req, env) {
       row = await db.prepare("SELECT version, content FROM shops WHERE id='main'").first()
     }
     const s = JSON.parse(row.content)
+    const samplesUpdated = updateSamples(s)
     const auth = await authenticate(s, role, req, a, env)
     // Upgrade bundled samples, and keep an owner's existing cover when editing older posts.
     const reconciled = !post && (await reconcile(s, env))
@@ -1185,7 +1188,7 @@ export async function api(req, env) {
         'recovery-codes'
       ].includes(a.type)
     const dispatched = !post && (await dispatch(s, env))
-    if (auth.changed || mutation || maintained || dispatched) {
+    if (auth.changed || mutation || maintained || dispatched || samplesUpdated) {
       if (mutation) {
         check(!!u, 'Please unlock your profile with your authenticator.', 401)
         delete a.upload

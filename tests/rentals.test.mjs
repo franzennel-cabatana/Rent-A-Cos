@@ -160,7 +160,7 @@ test('Owner store CRUD, rental rules, favorites, and all three statuses', async 
 })
 test('Owners must provide 3–5 distinct photos, can reorder the cover, and cannot reuse another listing’s private keys', async () => {
   for (const listing of (await renter.call()).items) {
-    assert.equal(listing.photos.length, 3)
+    assert.equal(listing.photos.length, ['Reze', 'Burnice'].includes(listing.name) ? 4 : 3)
     assert.equal(listing.photos[0], listing.photo)
     for (const src of listing.photos) assert.ok(readFileSync('public' + src).length > 0)
   }
@@ -527,7 +527,8 @@ test('Only admins can change banner timing, upload, link, reorder and restore pi
   assert.equal(before.seconds, 5)
   assert.equal(before.slides.length, 3)
   for (const s of before.slides) {
-    assert.ok(s.day !== s.night)
+    assert.equal(s.day, s.night)
+    assert.ok(stock.find((x) => x.id === s.item).photos.includes(s.day))
     for (const link of [s.day, s.night]) assert.ok(readFileSync('public' + link).length > 0)
   }
   const interval = { type: 'banner', op: 'interval', seconds: 5 }
@@ -545,13 +546,13 @@ test('Only admins can change banner timing, upload, link, reorder and restore pi
     op: 'add',
     alt: 'A custom photo',
     image: 'data:image/webp;base64,' + bytes.toString('base64'),
-    item: 'costume-1'
+    item: stock[1].id
   }
   await administrator.call({ ...banner, image: 'not webp' }, 400)
   await owner.call(banner, 403)
   const res = await administrator.call(banner)
   const added = res.banner.slides.at(-1)
-  assert.equal(added.item, 'costume-1')
+  assert.equal(added.item, stock[1].id)
   assert.equal(added.day, added.night)
   const photo = async (src) => api(new Request(origin + src), env)
   assert.deepEqual(Buffer.from(await (await photo(added.day)).arrayBuffer()), bytes)

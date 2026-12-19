@@ -6,7 +6,7 @@
 
 Rent-A-Cos is a cosplay rental marketplace with a React frontend, a JavaScript API, and a choice of local SQLite or Supabase PostgreSQL. It runs locally on Node.js 24 LTS. The project includes a sample catalog, an owner storefront, a rental calendar, and a separate administrator console.
 
-The header switch changes between a pastel daytime garden and a moonlit dark theme. The choice is saved on this device and applies to guest, renter, owner and administrator screens.
+The header switch changes between a pastel daylight theme and a dark teal theme. The choice is saved on this device and applies to guest, renter, owner and administrator screens.
 
 ## Run the project
 
@@ -18,7 +18,7 @@ npm test
 npm start
 ```
 
-Open [http://localhost:3000](http://localhost:3000). Keep the server running. The supplied ZIP also contains a prebuilt copy, so you can run `npm start` immediately after extraction. A fresh Git clone needs `npm ci` first. To rebuild after editing the source, run `npm run build` and restart the server.
+Open [http://localhost:3000](http://localhost:3000). Keep the server running. The test command builds the application from source before running the checks. To rebuild after editing the source, run `npm run build` and restart the server.
 
 The backend needs Node.js. GitHub hosts the repository. GitHub Pages alone cannot run the database or authentication API.
 
@@ -38,7 +38,7 @@ Only the operator with access to the server terminal, hosting environment variab
 
 Open **Overview → Homepage banner → Edit slideshow** from the administrator account. Use **Add picture** or the edit button beside an existing image. Upload a landscape JPG, PNG or WebP, add a short description and optionally link a costume. Choose **Preview dark mode** or **Preview light mode** to see the color fade. Save the slide to publish it.
 
-For best results use a 3:1 image, such as 1800 × 600 pixels. Position the main subject about two thirds of the way across. The banner crops to fill each screen. The app applies the color gradient separately, so you can replace the photo without editing it. Built-in slides have day and night versions. Your uploaded photos use the same file in both modes, with the matching theme overlay.
+For best results use a 3:1 image, such as 1800 × 600 pixels. Position the main subject about two thirds of the way across. The banner crops to fill each screen. The app applies the color gradient separately, so you can replace the photo without editing it. Photos use the same file in both modes, with the matching theme overlay.
 
 Use the up and down buttons to change the order. The delay starts at five seconds per slide. The time selector changes it for all visitors, who can also pause or step through the pictures. Reduced-motion preferences start the carousel paused. **Restore original slideshow** removes custom pictures and resets the delay.
 
@@ -46,7 +46,7 @@ Use the up and down buttons to change the order. The delay starts at five second
 
 In **My Store → Add costume** or **Edit**, add 3–5 different photos per listing. Pick several at once or use **Add photos** again. Each JPG, PNG or WebP can be up to 20 MB. Select a thumbnail to set it as the cover. Use its × to remove it. The app compresses photos before upload, rejects identical uploads and saves the gallery with the listing. Renters can use the arrows, thumbnails or a swipe to view all the photos.
 
-The 12 demo listings include three sample views each. Older owner listings with just one picture keep their cover. Add the missing photos to make them visible in the catalog again. Existing bookings keep their original cover.
+The 12 demo listings have 38 gallery entries. Reze and Burnice each have four. The third Nick Wilde file repeats the first portrait and is displayed as a detail view. Owner uploads still require 3–5 different images. Older owner listings with just one picture keep their cover. Add the missing photos to make them visible in the catalog again. Existing bookings keep their original cover.
 
 Owners set sizes separately for each costume in **My Store**. Choose any suggested sizes or type a custom label and press **Add size**. A costume can have one size, several options or a measurement range. **Fit and measurements** can include additional dimensions or adjustment notes. The size filter uses labels on the actual listings. The server checks the chosen size again when the owner approves a request.
 
@@ -110,4 +110,4 @@ Upload the source files, lockfile, migrations, tests, assets and documentation. 
 
 The demo uses manual identity reviews and a simulated mailbox and checkout. Resend and PayMongo require provider credentials; Google Identity Services requires an authorized client ID. Automatic personal calendar updates require each user to grant permission. Before using real customer data, configure secure backups, request throttling at the hosting boundary, payment webhooks and reconciliation, actual refund and merchant payout handling, and retention rules for profile data. The single-shop versioned state is intended for classroom traffic.
 
-The sample costume images are generated illustrations of cosplay photography. Character and franchise names identify the sample costumes. Replace them with owner-approved photos and listing details for a real store. Font and library notices are in `licenses/`.
+The sample gallery photos and logo were supplied for Rent-A-Cos. Full photos retain their original framing and visible credits. Confirm permission for public distribution. The bundled rates and costume descriptions are examples. The first visit after updating replaces unmodified demo listings and original slides while preserving existing owner uploads, bookings and custom slides. Older image files remain available for rental history. Font and library notices are in `licenses/`.

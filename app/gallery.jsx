@@ -7,6 +7,7 @@ export function CostumeGallery({ costume }) {
   const [index, setIndex] = useState(0)
   const touch = useRef(null)
   const active = index % photos.length
+  const detail = photos[active] === '/images/cosplay/nick-3.webp'
   const move = (offset) => setIndex((active + offset + photos.length) % photos.length)
   return (
     <section
@@ -34,7 +35,7 @@ export function CostumeGallery({ costume }) {
         <img
           className="portrait"
           src={photos[active]}
-          alt={costume.name + ' costume, photo ' + (active + 1)}
+          alt={detail ? 'Nick Wilde costume detail' : costume.name + ' costume, photo ' + (active + 1)}
         />
         {photos.length > 1 && (
           <>
@@ -55,6 +56,7 @@ export function CostumeGallery({ costume }) {
               <ChevronRight />
             </button>
             <span className="photoNumber" aria-live="polite">
+              {detail && 'Detail · '}
               {active + 1} / {photos.length}
             </span>
           </>
