@@ -1,8 +1,9 @@
 import { join } from 'node:path'
 import { readFileSync } from 'node:fs'
 import { environment } from './environment.mjs'
-const env = environment()
-const state = env.DB.prepare("SELECT content FROM shops WHERE id='main'").first()
+const env = await environment()
+const state = await env.DB.prepare("SELECT content FROM shops WHERE id='main'").first()
+await env.DB.close?.()
 const set = state && JSON.parse(state.content).members.some((x) => x.role === 'Admin')
 const url =
   new URL(env.PUBLIC_ORIGIN || env.RENDER_EXTERNAL_URL || 'http://localhost:' + (env.PORT || 3000))

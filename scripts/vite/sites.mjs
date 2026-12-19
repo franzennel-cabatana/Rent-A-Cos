@@ -3,7 +3,8 @@ export function sites() {
   return {
     name: 'rent-a-cos-api',
     async configureServer(server) {
-      const env = environment()
+      const env = await environment()
+      server.httpServer?.once('close', () => env.DB.close?.())
       server.middlewares.use(async (req, res, next) => {
         if (!req.url.startsWith('/api/')) return next()
         try {

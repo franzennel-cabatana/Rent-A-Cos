@@ -1,8 +1,10 @@
 # Rent-A-Cos
 
+**Using Render Free?** Follow [the Supabase storage guide](SUPABASE.md) before deploying.
+
 **Deploying on Render?** Start with [the Render and API setup guide](RENDER.md). It covers the login fix, persistent storage, administrator activation, environment settings and the verification steps for each integration.
 
-Rent-A-Cos is a cosplay rental marketplace with a React frontend, a JavaScript API, and a SQLite database. It runs locally on Node.js 24 LTS. The project includes a sample catalog, an owner storefront, a rental calendar, and a separate administrator console.
+Rent-A-Cos is a cosplay rental marketplace with a React frontend, a JavaScript API, and a choice of local SQLite or Supabase PostgreSQL. It runs locally on Node.js 24 LTS. The project includes a sample catalog, an owner storefront, a rental calendar, and a separate administrator console.
 
 The header switch changes between a pastel daytime garden and a moonlit dark theme. The choice is saved on this device and applies to guest, renter, owner and administrator screens.
 
@@ -104,7 +106,7 @@ Copy `.env.example` to `.env` for local use. Set hosted values in Render and res
 
 ## Repository hygiene and scope
 
-Upload the source files, lockfile, migrations, tests, assets and documentation. Keep `.local/`, `.env`, generated `dist/` and `node_modules/` out of Git. The local database and generated encryption key default to `.local/`. The hosted data directory can be set with `RENT_A_COS_DATA_DIR`. Protect both and keep them private. Back up the directory before moving the app.
+Upload the source files, lockfile, migrations, tests, assets and documentation. Keep `.local/`, `.env`, generated `dist/` and `node_modules/` out of Git. The local database and generated encryption key default to `.local/`. For a paid disk, the hosted SQLite data directory can be set with `RENT_A_COS_DATA_DIR`. Protect both and keep them private. Back up the directory before moving the app.
 
 The demo uses manual identity reviews and a simulated mailbox and checkout. Resend and PayMongo require provider credentials; Google Identity Services requires an authorized client ID. Automatic personal calendar updates require each user to grant permission. Before using real customer data, configure secure backups, request throttling at the hosting boundary, payment webhooks and reconciliation, actual refund and merchant payout handling, and retention rules for profile data. The single-shop versioned state is intended for classroom traffic.
 

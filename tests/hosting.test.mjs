@@ -20,7 +20,7 @@ test('Hosted signup and admin setup accept only the matching origin', async (t) 
   t.after(() => process.chdir(cwd))
   for (const k of Object.keys(process.env))
     if (
-      /^(LOTUS_|RENT_A_COS_|PAYMONGO_|RESEND_|GOOGLE_|CLOUDINARY_|PUBLIC_ORIGIN|RENDER|PORT|HOST)/.test(
+      /^(SUPABASE_|LOTUS_|RENT_A_COS_|PAYMONGO_|RESEND_|GOOGLE_|CLOUDINARY_|PUBLIC_ORIGIN|RENDER|PORT|HOST)/.test(
         k
       )
     )
